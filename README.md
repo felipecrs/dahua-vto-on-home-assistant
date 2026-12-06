@@ -103,6 +103,11 @@ go2rtc runs inside Frigate 0.16 Beta in this setup. The go2rtc configuration is 
 
 In my case, I added such script to `/addon_configs/ccab4aaf_frigate-beta/fix_vto_codecs.sh`. Make sure it has execution permission with `chmod +x /addon_configs/ccab4aaf_frigate-beta/fix_vto_codecs.sh`, otherwise go2rtc will not be able to execute it.
 
+> [!IMPORTANT]
+> Frigate 0.16.4 and later disable go2rtc's `echo:` source unless you allow it. In the Frigate app, turn on the `go2rtc_allow_arbitrary_exec` option in its configuration tab (enable "Show unused optional configuration options" to see it). With Docker, set the `GO2RTC_ALLOW_ARBITRARY_EXEC=true` environment variable. Without it, Frigate drops the doorbell streams. See [Frigate's docs](https://docs.frigate.video/configuration/restream/#security-restricted-stream-sources).
+>
+> This lets anyone who can reach go2rtc's API run commands inside the Frigate container, which can read your Frigate and Home Assistant configuration. A native Dahua source in go2rtc ([AlexxIT/go2rtc#52](https://github.com/AlexxIT/go2rtc/issues/52)) would remove the need for it.
+
 > [!NOTE]
 > The script provides a `--https` flag in case your VTO has HTTPS enabled. Mine doesn't.
 
