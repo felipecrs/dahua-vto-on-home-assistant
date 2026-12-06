@@ -118,6 +118,8 @@ In my case, I added such script to `/addon_configs/ccab4aaf_frigate-beta/fix_vto
 
 The code for my dashboard with the Advanced Camera Card configured can be found [here](./home-assistant/dashboards/doorbell.yaml).
 
+It needs Advanced Camera Card 8 or later, which added the call button used to answer and hang up.
+
 My dashboard is configured to use [layout-card](https://github.com/thomasloven/lovelace-layout-card/), but you are free to make it use other dashboard types.
 
 > [!IMPORTANT]

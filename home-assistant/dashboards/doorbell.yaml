@@ -21,13 +21,16 @@ cards:
         image:
           refresh_seconds: 1
         dimensions:
-          aspect_ratio: "16:9"
           layout:
             fit: fill
+    dimensions:
+      aspect_ratio_mode: static
+      aspect_ratio: "16:9"
     live:
       controls:
         builtin: false
-      zoomable: true
+        call:
+          enabled: false
       show_image_during_load: true
       draggable: false
       lazy_unload:
@@ -35,12 +38,19 @@ cards:
         - hidden
       microphone:
         always_connected: false
-        disconnect_seconds: 120
+        auto_unmute:
+          - call
+        auto_mute: []
         mute_after_microphone_mute_seconds: 120
       auto_unmute:
         - microphone
     menu:
+      auto_hide: []
       buttons:
+        call:
+          enabled: true
+          alignment: opposing
+          priority: 49
         fullscreen:
           enabled: false
         live:
@@ -48,34 +58,40 @@ cards:
         mute:
           enabled: true
         microphone:
+          enabled: true
           type: toggle
-          priority: 49
       style: outside
       position: top
       button_size: 85
       alignment: right
-    status_bar:
-      style: none
     profiles:
       - low-performance
+      - doorbell
     overrides:
       - conditions:
-          - condition: microphone
-            connected: true
+          - condition: call
+            call:
+              - idle
+              - ringing
         merge:
           menu:
             buttons:
-              microphone:
-                enabled: true
+              call:
+                style:
+                  color: green
     automations:
-      - conditions:
-          - condition: microphone
-            connected: true
+      - triggers:
+          - trigger: call
+            to: answered
         actions:
           - action: perform-action
             perform_action: dahua.vto_cancel_call
             data:
               entity_id: camera.doorbell_dahua_main
+          - action: perform-action
+            perform_action: input_boolean.turn_off
+            data:
+              entity_id: input_boolean.doorbell_calling
     elements:
       - type: custom:advanced-camera-card-conditional
         conditions:
@@ -84,78 +100,21 @@ cards:
             entity: input_boolean.doorbell_calling
         elements:
           - type: custom:advanced-camera-card-menu-icon
-            title: Answer
-            icon: mdi:phone
-            alignment: opposing
-            priority: 39
-            style:
-              color: green
-            tap_action:
-              - action: perform-action
-                data:
-                  entity_id: input_boolean.doorbell_calling
-                perform_action: input_boolean.turn_off
-              - action: custom:advanced-camera-card-action
-                advanced_camera_card_action: microphone_unmute
-      - type: custom:advanced-camera-card-conditional
-        conditions:
-          - condition: state
-            state: "off"
-            entity: input_boolean.doorbell_calling
-          - condition: microphone
-            connected: false
-        elements:
-          - type: custom:advanced-camera-card-menu-icon
-            title: Talk
-            icon: mdi:phone-outgoing
-            alignment: opposing
-            priority: 39
-            style:
-              color: green
-            tap_action:
-              - action: custom:advanced-camera-card-action
-                advanced_camera_card_action: microphone_unmute
-      - type: custom:advanced-camera-card-conditional
-        conditions:
-          - condition: state
-            state: "on"
-            entity: input_boolean.doorbell_calling
-        elements:
-          - type: custom:advanced-camera-card-menu-icon
             title: Decline
-            icon: mdi:phone-ring
-            alignment: opposing
-            priority: 40
-            style:
-              color: red
-            tap_action:
-              - action: perform-action
-                data:
-                  entity_id: input_boolean.doorbell_calling
-                perform_action: input_boolean.turn_off
-      - type: custom:advanced-camera-card-conditional
-        conditions:
-          - condition: state
-            state: "off"
-            entity: input_boolean.doorbell_calling
-          - condition: microphone
-            connected: true
-        elements:
-          - type: custom:advanced-camera-card-menu-icon
-            title: Hang up
             icon: mdi:phone-hangup
             alignment: opposing
-            priority: 40
+            priority: 51
             style:
               color: red
             tap_action:
-              - action: custom:advanced-camera-card-action
-                advanced_camera_card_action: microphone_disconnect
-              - action: custom:advanced-camera-card-action
-                advanced_camera_card_action: mute
+              - action: perform-action
+                perform_action: input_boolean.turn_off
+                data:
+                  entity_id: input_boolean.doorbell_calling
       - type: custom:advanced-camera-card-menu-icon
         title: Reload
         icon: mdi:reload
+        priority: 40
         tap_action:
           - action: perform-action
             perform_action: button.press
