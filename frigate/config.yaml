@@ -3,8 +3,12 @@ go2rtc:
     # Note: if your VTO has HTTPS enabled, make sure to add --https after fix_vto_codecs.sh
     doorbell:
       # H264, PCMA
-      # keyframe=play asks the VTO for a keyframe when a new viewer connects, so the card
-      # doesn't wait for the next one (up to 4 s on mine). go2rtc before 1.10.0 ignores it.
+      # keyframe=play asks the VTO for a keyframe when a viewer connects or a WebRTC viewer
+      # loses frames, so the card doesn't wait for the next one (up to 4 s on mine).
+      # Needs go2rtc 1.10.0 or later. Frigate 0.18 ships 1.9.14, which ignores it;
+      # Frigate runs /config/go2rtc instead of its own copy when that file is executable.
+      # TODO: drop the Frigate 0.18 note once a Frigate release ships go2rtc 1.10.0
+      # (https://github.com/blakeblackshear/frigate/pull/25129).
       - echo:/config/fix_vto_codecs.sh
         rtsp://admin:pass@192.168.1.40/cam/realmonitor?channel=1&subtype=0#backchannel=0#keyframe=play
       # AAC
