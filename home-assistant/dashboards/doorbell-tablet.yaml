@@ -88,6 +88,14 @@ cards:
         merge:
           menu:
             button_size: 44
+      # Short landscape screens (for example 1024x600 tablets) have almost no letterbox bars,
+      # so stretch the picture slightly (about 12% at most, between 16:10 and 2:1) to fill them.
+      # Everywhere else the default `contain` applies.
+      - conditions:
+          - condition: screen
+            media_query: "(orientation: landscape) and (max-height: 699px) and (min-aspect-ratio: 8/5) and (max-aspect-ratio: 2/1)"
+        set:
+          "cameras[0].dimensions.layout.fit": fill
     automations:
       - triggers:
           - trigger: call
