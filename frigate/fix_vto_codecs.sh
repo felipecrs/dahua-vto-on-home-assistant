@@ -80,13 +80,13 @@ fi
 query="action=setConfig"
 # Ensure audio is enabled in main stream
 query+="&Encode[0].MainFormat[0].AudioEnable=true"
-# PCMA: average audio quality, but good for WebRTC and 2-way audio
-query+="&Encode[0].MainFormat[0].Audio.Compression=G.711A"
+# AAC: lower noise floor than PCMA, plays in Home Assistant's stream (so Cast) and in browsers through go2rtc 1.11.0+
+query+="&Encode[0].MainFormat[0].Audio.Compression=AAC"
 # 16000Hz yields better audio quality, but try 8000Hz if your VTO does not support it
 query+="&Encode[0].MainFormat[0].Audio.Frequency=16000"
 # Ensure audio is enabled in sub stream
 query+="&Encode[0].ExtraFormat[0].AudioEnable=true"
-# AAC: best audio quality, good for Frigate recordings
+# AAC: good for Frigate recordings
 query+="&Encode[0].ExtraFormat[0].Audio.Compression=AAC"
 
 # PS: the current config can be retrieved with:
