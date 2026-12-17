@@ -33,6 +33,9 @@ cards:
         auto_unmute:
           - call
         mute_after_microphone_mute_seconds: 120
+      # The low-performance profile sets this to [], which never mutes the incoming audio after a call ends.
+      auto_mute:
+        - call
       auto_unmute:
         - microphone
     menu:
