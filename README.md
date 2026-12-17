@@ -146,6 +146,7 @@ Before importing it, replace the placeholder values of `kioskPin` and `remoteAdm
 A few settings worth knowing about:
 
 - On the tablet itself, open the Home Assistant profile, go to "This browser" and turn "Suspend background connections" off (older versions call it "Automatically close connection"). It is stored in the browser, so turning it off for the same user on another device does nothing. Together with `lazy_unload: [unselected]` in the dashboard, which keeps the stream loaded while the page is hidden, it cut the time from screen on to video from 12.7 s to under 5 s for me.
+- `enablePullToRefresh` reloads the page when you pull it down. The dashboard has no dragging, but [Fully's docs](https://www.fully-kiosk.com/docs/en/configuration/web-browsing) warn that the option can misbehave on pages that need dragging.
 - `preventSleepWhileScreenOff` keeps the CPU awake while the screen is off, for a reliable Remote Admin or Fully Cloud connection if the device runs on battery.
 - `motionDetection` is on, but on a 1 GB Android Go tablet it made Fully crash on every screen wake, so turn it off on low-memory tablets.
 

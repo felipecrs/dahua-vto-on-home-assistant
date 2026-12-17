@@ -6,6 +6,7 @@
   "disableNotifications": true,
   "disablePowerButton": false,
   "disableVolumeButtons": false,
+  "enablePullToRefresh": true,
   "forceDeviceAdmin": true,
   "geoLocationAccess": true,
   "ignoreJustOnceLauncher": false,
