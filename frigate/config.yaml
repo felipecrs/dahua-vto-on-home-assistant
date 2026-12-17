@@ -1,5 +1,6 @@
 # Needs go2rtc 1.11.0 or later. It converts the VTO's audio between PCMA, AAC and G.722 for MSE, MP4,
 # WebRTC and the VTO speaker, so doorbell_hd doesn't need the PCMA of doorbell looped back into it.
+# doorbell still takes the sub stream's AAC, which go2rtc can't make for RTSP readers.
 # Frigate 0.18.4 bundles go2rtc 1.9.14 and its dev branch 1.10.0, so run 1.11.0 yourself:
 # Frigate runs /config/go2rtc instead of its own copy when that file is executable.
 # TODO: drop the Frigate note once a Frigate release ships go2rtc 1.11.0 or later. There is no Frigate
@@ -8,16 +9,19 @@ go2rtc:
   streams:
     # Note: if your VTO has HTTPS enabled, make sure to add --https after fix_vto_codecs.sh
     doorbell:
+      # AAC, the sub stream's own (64 kbps), listed first so everything reads the camera's AAC instead of a PCMA
+      # converted by go2rtc (about 32 kbps). MSE and MP4 copy it. Home Assistant's stream, which plays HLS to Cast
+      # and drops audio that isn't AAC, gets it from the plain URL, since go2rtc doesn't convert audio for RTSP readers.
+      # WebRTC viewers get G.722 made from it. A viewer of doorbell also opens the sub stream. If that stream is down,
+      # the PCMA below is used.
+      - rtsp://127.0.0.1:8554/doorbell_hd?audio=aac
       # H264, PCMA
       # keyframe=play asks the VTO for a keyframe when a viewer connects or a WebRTC viewer
       # loses frames, so the card doesn't wait for the next one (up to 4 s on mine).
       - echo:/config/fix_vto_codecs.sh
         rtsp://admin:pass@192.168.1.40/cam/realmonitor?channel=1&subtype=0#backchannel=0#keyframe=play
-      # AAC, the sub stream's own. go2rtc doesn't convert audio for RTSP readers, and Home Assistant's stream
-      # (which plays HLS to Cast) drops audio that isn't AAC, so such readers need rtsp://127.0.0.1:8554/doorbell?video&audio=aac
-      - rtsp://127.0.0.1:8554/doorbell_hd?audio=aac
       # 2-way audio only. Nothing else reads this source, so each talk gets its own session.
-      # TODO: optionally fold back into the first source (with #backchannel=noplay) once
+      # TODO: optionally fold back into the H264, PCMA source (with #backchannel=noplay) once
       # https://github.com/AlexxIT/go2rtc/pull/2849 (wait for TEARDOWN before reconnecting) and
       # https://github.com/AlexxIT/go2rtc/pull/2851 (#backchannel=noplay) are merged and released.
       # See https://github.com/AlexxIT/go2rtc/issues/2817 for why it is separate.
