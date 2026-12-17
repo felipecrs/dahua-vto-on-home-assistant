@@ -101,6 +101,8 @@ Make sure the [Frigate Home Assistant integration](https://docs.frigate.video/in
 
 go2rtc runs inside Frigate 0.18 in this setup. The go2rtc configuration is part of the Frigate configuration itself. The important thing here is to use the [`fix_vto_codecs.sh`](./frigate/fix_vto_codecs.sh) script to `echo` your VTO RTSP URLs.
 
+Before you deploy it, check that your VTO allows AAC on the main stream, because the script sets it: `curl --digest -u admin:pass 'http://192.168.1.40/cgi-bin/encode.cgi?action=getConfigCaps&channel=0'` should list `AAC` in the `MainFormat` `Audio.CompressionTypes` line. If it doesn't, set the main stream back to `G.711A` in `fix_vto_codecs.sh` and add `rtsp://127.0.0.1:8554/doorbell_hd?audio=aac` as the first source of `doorbell`, so browsers and Home Assistant's stream still get AAC. On such a VTO the script's single `setConfig` request (it sets both streams) most likely fails, so `echo:` returns nothing and both doorbell streams drop.
+
 In my case, I added such script to `/addon_configs/ccab4aaf_frigate-beta/fix_vto_codecs.sh`. Make sure it has execution permission with `chmod +x /addon_configs/ccab4aaf_frigate-beta/fix_vto_codecs.sh`, otherwise go2rtc will not be able to execute it.
 
 The setup needs go2rtc 1.11.0 or later. The script sets AAC audio on both VTO streams, and go2rtc 1.11.0 converts it to G.722 for WebRTC viewers and converts the browser's microphone for the VTO speaker.
@@ -114,9 +116,6 @@ Frigate 0.18.4 bundles go2rtc 1.9.14, so run a newer one yourself: download [`go
 
 > [!NOTE]
 > The script provides a `--https` flag in case your VTO has HTTPS enabled. Mine doesn't.
-
-> [!NOTE]
-> The script sets AAC on the main stream too. Check that your VTO allows it: `curl --digest -u admin:pass 'http://192.168.1.40/cgi-bin/encode.cgi?action=getConfigCaps&channel=0'` should list `AAC` in the `MainFormat` `Audio.CompressionTypes` line. If it doesn't, set the main stream back to `G.711A` in `fix_vto_codecs.sh` and add `rtsp://127.0.0.1:8554/doorbell_hd?audio=aac` as the first source of `doorbell`, so browsers and Home Assistant's stream still get AAC. If you skip the check on a VTO without AAC on the main stream, the script's single `setConfig` request (it sets both streams) most likely fails, so `echo:` returns nothing and both doorbell streams drop. I haven't tried that.
 
 > [!IMPORTANT]
 > Some VTOs like VTO2211G-WP did not support PCMA with 16000Hz (which yields better audio quality). If yours does not support AAC with 16000Hz either, try changing to 8000Hz in the `fix_vto_codecs.sh`:
