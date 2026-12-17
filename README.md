@@ -132,7 +132,16 @@ My dashboard is configured to use [layout-card](https://github.com/thomasloven/l
 
 ### Configuring Fully Kiosk Browser
 
-My [Fully Kiosk Browser](https://www.fully-kiosk.com) `settings.json` can be found [here](./fully-kiosk-browser/fully-settings.json). Do not forget to have the [Fully Kiosk Browser official Home Assistant integration](https://www.home-assistant.io/integrations/fully_kiosk) configured, since it is used in the automations.
+My [Fully Kiosk Browser](https://www.fully-kiosk.com) `settings.json` can be found [here](./fully-kiosk-browser/fully-settings.json). It only lists the settings that differ from Fully's defaults. Do not forget to have the [Fully Kiosk Browser official Home Assistant integration](https://www.home-assistant.io/integrations/fully_kiosk) configured, since it is used in the automations.
+
+After importing it, set a kiosk PIN and a Remote Admin password. The file does not include them.
+
+A few settings worth knowing about:
+
+- In the Home Assistant profile of the tablet's user, turn "Automatically close connection" off. Together with `lazy_unload: [unselected]` in the dashboard, it cut the time from screen on to video from 12.7 s to under 5 s for me.
+- `preventSleepWhileScreenOff` keeps the CPU awake while the screen is off, so Remote Admin stays reachable. The Home Assistant integration needs it to turn the screen on when someone rings.
+- `motionDetection` is on, but I suggest turning it off on tablets with little memory. On a 1 GB Android Go tablet (Multilaser M9S-Go, Android 8.1, Chrome 138 as WebView), Fully crashed within about 3 s of every screen wake with it on (3 of 3 sleep/wake cycles) and never with it off (0 of 3). The log showed the camera being opened right before each crash.
+- `mdmDisableADB` stays `false` on purpose. I turn ADB on now and then for debugging, so I don't enforce it off on any tablet.
 
 ### Configuring Home Assistant
 

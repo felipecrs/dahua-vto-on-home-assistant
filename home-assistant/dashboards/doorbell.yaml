@@ -35,7 +35,6 @@ cards:
       draggable: false
       lazy_unload:
         - unselected
-        - hidden
       microphone:
         always_connected: false
         auto_unmute:

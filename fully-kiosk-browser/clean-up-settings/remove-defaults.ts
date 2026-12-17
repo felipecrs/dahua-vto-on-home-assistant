@@ -28,7 +28,11 @@ const diffEntries = differenceWith(
     key1 === key2 && JSON.stringify(value1) === JSON.stringify(value2),
 );
 
-const diff = fromEntries(diffEntries);
+// Secrets stay out of the committed file. Set them on the tablet after importing it.
+const secrets = ["kioskPin", "remoteAdminPassword", "wifiKey", "wifiSSID"];
+const diff = fromEntries(
+  diffEntries.filter(([key]) => !secrets.includes(key)),
+);
 
 console.log(diff);
 
