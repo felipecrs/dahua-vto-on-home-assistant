@@ -29,7 +29,21 @@ const diffEntries = differenceWith(
 );
 
 // Secrets stay out of the committed file. Set them on the tablet after importing it.
-const secrets = ["kioskPin", "remoteAdminPassword", "wifiKey", "wifiSSID"];
+// Newer exports use the *Enc names, older ones the plain names.
+const secrets = [
+  "authPassword",
+  "clientCaPassword",
+  "kioskPin",
+  "kioskPinEnc",
+  "kioskWifiPin",
+  "mqttBrokerPassword",
+  "remoteAdminPassword",
+  "remoteAdminPasswordEnc",
+  "volumeLicenseKey",
+  "wifiEnterprisePassword",
+  "wifiKey",
+  "wifiSSID",
+];
 const diff = fromEntries(
   diffEntries.filter(([key]) => !secrets.includes(key)),
 );
