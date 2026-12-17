@@ -88,7 +88,7 @@ It works well for me. I use the sub stream to record in Frigate.
 
 ### Configuring Frigate
 
-I am using Frigate 0.16 Beta. Beyond that, nothing outside of the usual. You can check [Frigate 0.16 Beta docs](https://deploy-preview-16390--frigate-docs.netlify.app/).
+I am using Frigate 0.18. Beyond that, nothing outside of the usual. You can check the [Frigate docs](https://docs.frigate.video/).
 
 The relevant section of my Frigate configuration file can be found [here](./frigate/config.yaml).
 
@@ -99,9 +99,11 @@ Make sure the [Frigate Home Assistant integration](https://docs.frigate.video/in
 
 ### Configuring go2rtc
 
-go2rtc runs inside Frigate 0.16 Beta in this setup. The go2rtc configuration is part of the Frigate configuration itself. The important thing here is to use the [`fix_vto_codecs.sh`](./frigate/fix_vto_codecs.sh) script to `echo` your VTO RTSP URLs.
+go2rtc runs inside Frigate 0.18 in this setup. The go2rtc configuration is part of the Frigate configuration itself. The important thing here is to use the [`fix_vto_codecs.sh`](./frigate/fix_vto_codecs.sh) script to `echo` your VTO RTSP URLs.
 
 In my case, I added such script to `/addon_configs/ccab4aaf_frigate-beta/fix_vto_codecs.sh`. Make sure it has execution permission with `chmod +x /addon_configs/ccab4aaf_frigate-beta/fix_vto_codecs.sh`, otherwise go2rtc will not be able to execute it.
+
+The setup needs go2rtc 1.11.0 or later, which converts the VTO's audio between PCMA, AAC and G.722 for the browser and the VTO speaker. Frigate 0.18.4 bundles go2rtc 1.9.14, so run a newer one yourself: download [`go2rtc_linux_amd64`](https://github.com/AlexxIT/go2rtc/releases/tag/v1.11.0) (or `go2rtc_linux_arm64`, to match your CPU) to `/addon_configs/ccab4aaf_frigate-beta/go2rtc`, make it executable with `chmod +x /addon_configs/ccab4aaf_frigate-beta/go2rtc`, and restart Frigate. Frigate runs `/config/go2rtc` instead of its own copy when that file is executable, and logs a warning saying so. Delete it once Frigate ships go2rtc 1.11.0 or later.
 
 > [!IMPORTANT]
 > Frigate 0.16.4 and later disable go2rtc's `echo:` source unless you allow it. In the Frigate app, turn on the `go2rtc_allow_arbitrary_exec` option in its configuration tab (enable "Show unused optional configuration options" to see it). With Docker, set the `GO2RTC_ALLOW_ARBITRARY_EXEC=true` environment variable. Without it, Frigate drops the doorbell streams. See [Frigate's docs](https://docs.frigate.video/configuration/restream/#security-restricted-stream-sources).
