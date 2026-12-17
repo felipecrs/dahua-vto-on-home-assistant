@@ -28,7 +28,33 @@ const diffEntries = differenceWith(
     key1 === key2 && JSON.stringify(value1) === JSON.stringify(value2),
 );
 
-const diff = fromEntries(diffEntries);
+// Real credentials never reach the committed file. These settings are always
+// written as placeholders, to be replaced before importing the file.
+const placeholders = {
+  kioskPin: "1234",
+  remoteAdminPassword: "placeholder-change-me",
+  wifiKey: "your-wifi-password",
+  wifiSSID: "your-wifi-name",
+};
+
+// Dropped altogether: newer exports store the PIN and the password encrypted
+// (*Enc) and the Wi-Fi network in wifiConfiguration, and the rest are other credentials.
+const dropped = [
+  "authPassword",
+  "clientCaPassword",
+  "kioskPinEnc",
+  "kioskWifiPin",
+  "mqttBrokerPassword",
+  "remoteAdminPasswordEnc",
+  "volumeLicenseKey",
+  "wifiConfiguration",
+  "wifiEnterprisePassword",
+];
+
+const kept = diffEntries.filter(
+  ([key]) => !dropped.includes(key) && !(key in placeholders),
+);
+const diff = fromEntries([...kept, ...Object.entries(placeholders)]);
 
 console.log(diff);
 

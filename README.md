@@ -56,7 +56,6 @@ In this setup, Asterisk will also be used to trigger the automation in Home Assi
 - [Advanced Camera Card](https://github.com/dermotduffy/advanced-camera-card) for 2-way audio communication within the Home Assistant dashboard
 - [Fully Kiosk Browser](https://www.fully-kiosk.com/) on a tablet for the doorbell interface
 - [Fully Kiosk Browser Home Assistant official integration](https://www.home-assistant.io/integrations/fully_kiosk/) to control the tablet from Home Assistant, like turning its screen on, navigating to the doorbell dashboard page, and ringing
-- [layout-card](https://github.com/thomasloven/lovelace-layout-card/) to allow the doorbell dashboard to use full width of my tablet screen in vertical orientation, while still displaying other larger displays in horizontal orientation nicely
 - [Home Assistant companion app](https://companion.home-assistant.io), to receive notifications when someone rings the doorbell
 - [Notifications for Android TV Home Assistant integration](https://www.home-assistant.io/integrations/nfandroidtv/), to receive notifications on my TVs when someone rings the doorbell
 
@@ -125,14 +124,24 @@ The code for my dashboard with the Advanced Camera Card configured can be found 
 
 It needs Advanced Camera Card 8 or later, which added the call button used to answer and hang up.
 
-My dashboard is configured to use [layout-card](https://github.com/thomasloven/lovelace-layout-card/), but you are free to make it use other dashboard types.
+It is a [sections view](https://www.home-assistant.io/dashboards/sections/) with two columns, so no custom layout card is needed. The card takes 18 of the section's 24 grid columns (about 770 px in a desktop browser), because a full-width video can push the gate buttons below the fold. Sections can't center a card narrower than their section, so it sits at the left edge of the centered block (about 130 px left of the page centre in my browser), and its width doesn't grow with the window. Both are known limits with open requests: [centering a narrower card](https://github.com/home-assistant/frontend/discussions/22750) and [a per-view column width](https://github.com/orgs/home-assistant/discussions/6012). I have not tried the sections layout on a phone or tablet yet.
+
+On landscape touch screens with an aspect ratio from 1.68 to 1.88 (16:9 is 1.78), such as a 1024x600 wall tablet, the picture is stretched to fill the screen and the menu overlays it. Fully has no sidebar or header, so the distortion stays within about 6%. Desktop windows are left out because a media query can't tell whether the Home Assistant sidebar is expanded. Other screens keep the default `contain`.
 
 > [!IMPORTANT]
 > It is mandatory that you access your Home Assistant through HTTPS for microphone to work. This is a browser restriction for allowing websites to use your microphone.
 
 ### Configuring Fully Kiosk Browser
 
-My [Fully Kiosk Browser](https://www.fully-kiosk.com) `settings.json` can be found [here](./fully-kiosk-browser/fully-settings.json). Do not forget to have the [Fully Kiosk Browser official Home Assistant integration](https://www.home-assistant.io/integrations/fully_kiosk) configured, since it is used in the automations.
+My [Fully Kiosk Browser](https://www.fully-kiosk.com) `settings.json` can be found [here](./fully-kiosk-browser/fully-settings.json). It only lists the settings that differ from Fully's defaults. Do not forget to have the [Fully Kiosk Browser official Home Assistant integration](https://www.home-assistant.io/integrations/fully_kiosk) configured, since it is used in the automations.
+
+Before importing it, replace the placeholder values of `kioskPin` and `remoteAdminPassword`, and edit or remove `wifiSSID` and `wifiKey`, because Fully may try to join a network with that name.
+
+A few settings worth knowing about:
+
+- On the tablet itself, open the Home Assistant profile, go to "This browser" and turn "Suspend background connections" off (older versions call it "Automatically close connection"). It is stored in the browser, so turning it off for the same user on another device does nothing. Together with `lazy_unload: [unselected]` in the dashboard, which keeps the stream loaded while the page is hidden, it cut the time from screen on to video from 12.7 s to under 5 s for me.
+- `preventSleepWhileScreenOff` keeps the CPU awake while the screen is off, for a reliable Remote Admin or Fully Cloud connection if the device runs on battery.
+- `motionDetection` is on, but on a 1 GB Android Go tablet it made Fully crash on every screen wake, so turn it off on low-memory tablets.
 
 ### Configuring Home Assistant
 

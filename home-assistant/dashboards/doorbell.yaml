@@ -1,155 +1,162 @@
 title: Doorbell
 path: doorbell
 icon: mdi:doorbell-video
-type: custom:grid-layout
-layout:
-  mediaquery:
-    "(orientation: landscape)":
-      grid-template-columns: 55%
-      place-content: center
-cards:
-  - type: custom:advanced-camera-card
-    cameras:
-      - camera_entity: camera.doorbell
-        live_provider: go2rtc
-        capabilities:
-          disable_except:
-            - live
-            - 2-way-audio
-          force:
-            - 2-way-audio
-        image:
-          refresh_seconds: 1
-        dimensions:
-          layout:
-            fit: fill
-    dimensions:
-      aspect_ratio_mode: static
-      aspect_ratio: "16:9"
-    live:
-      controls:
-        builtin: false
-        call:
-          enabled: false
-      show_image_during_load: true
-      draggable: false
-      lazy_unload:
-        - unselected
-        - hidden
-      microphone:
-        always_connected: false
-        auto_unmute:
-          - call
-        auto_mute: []
-        mute_after_microphone_mute_seconds: 120
-      auto_unmute:
-        - microphone
-    menu:
-      auto_hide: []
-      buttons:
-        call:
-          enabled: true
-          alignment: opposing
-          priority: 49
-        fullscreen:
-          enabled: false
+type: sections
+max_columns: 2
+sections:
+  - type: grid
+    column_span: 2
+    cards:
+      - type: custom:advanced-camera-card
+        # 18 of the section's 24 columns. A full-width video can push the gate buttons below the fold.
+        # TODO: remove once a sections view can set its own column width (https://github.com/orgs/home-assistant/discussions/6012) or center a narrower card (https://github.com/home-assistant/frontend/discussions/22750).
+        grid_options:
+          columns: 18
+        cameras:
+          - camera_entity: camera.doorbell
+            live_provider: go2rtc
+            capabilities:
+              disable_except:
+                - live
+                - 2-way-audio
+              force:
+                - 2-way-audio
+            image:
+              refresh_seconds: 1
         live:
-          enabled: false
-        mute:
-          enabled: true
-        microphone:
-          enabled: true
-          type: toggle
-      style: outside
-      position: top
-      button_size: 85
-      alignment: right
-    profiles:
-      - low-performance
-      - doorbell
-    overrides:
-      - conditions:
-          - condition: call
+          controls:
+            builtin: false
             call:
-              - idle
-              - ringing
-        merge:
-          menu:
-            buttons:
-              call:
-                style:
-                  color: green
-    automations:
-      - triggers:
-          - trigger: call
-            to: answered
-        actions:
-          - action: perform-action
-            perform_action: dahua.vto_cancel_call
-            data:
-              entity_id: camera.doorbell_dahua_main
-          - action: perform-action
-            perform_action: input_boolean.turn_off
-            data:
-              entity_id: input_boolean.doorbell_calling
-    elements:
-      - type: custom:advanced-camera-card-conditional
-        conditions:
-          - condition: state
-            state: "on"
-            entity: input_boolean.doorbell_calling
-        elements:
-          - type: custom:advanced-camera-card-menu-icon
-            title: Decline
-            icon: mdi:phone-hangup
-            alignment: opposing
-            priority: 51
-            style:
-              color: red
-            tap_action:
+              enabled: false
+          # The low-performance profile sets this to false.
+          show_image_during_load: true
+          # The low-performance profile sets this to [unselected, hidden].
+          lazy_unload:
+            - unselected
+          microphone:
+            auto_unmute:
+              - call
+            mute_after_microphone_mute_seconds: 120
+          # The low-performance profile sets this to [], which never mutes the incoming audio after a call ends.
+          auto_mute:
+            - call
+          auto_unmute:
+            - microphone
+        menu:
+          auto_hide: []
+          buttons:
+            call:
+              alignment: opposing
+              priority: 49
+            fullscreen:
+              enabled: false
+            live:
+              enabled: false
+            mute:
+              enabled: true
+            microphone:
+              enabled: true
+              type: toggle
+          style: outside
+          button_size: 85
+          alignment: right
+        profiles:
+          - low-performance
+          - doorbell
+        overrides:
+          # Fully has no sidebar or header, so on a touch screen the picture area is the whole screen.
+          # From aspect 1.68 to 1.88 (16:9 is 1.78), `fill` then distorts the picture by 6% at most.
+          # Desktop windows are left out: a media query can't tell whether the Home Assistant sidebar is expanded.
+          - conditions:
+              - condition: screen
+                media_query: "(orientation: landscape) and (pointer: coarse) and (min-aspect-ratio: 42/25) and (max-aspect-ratio: 47/25)"
+            set:
+              cameras.0.dimensions.layout.fit: fill
+              menu.style: overlay
+          - conditions:
+              - condition: call
+                call:
+                  - idle
+                  - ringing
+            merge:
+              menu:
+                buttons:
+                  call:
+                    style:
+                      color: green
+        automations:
+          - triggers:
+              - trigger: call
+                to: answered
+            actions:
+              - action: perform-action
+                perform_action: dahua.vto_cancel_call
+                data:
+                  entity_id: camera.doorbell_dahua_main
               - action: perform-action
                 perform_action: input_boolean.turn_off
                 data:
                   entity_id: input_boolean.doorbell_calling
-      - type: custom:advanced-camera-card-menu-icon
-        title: Reload
-        icon: mdi:reload
-        priority: 40
-        tap_action:
-          - action: perform-action
-            perform_action: button.press
-            data:
-              entity_id: button.restart_go2rtc
-          - action: custom:advanced-camera-card-action
-            advanced_camera_card_action: reload
-      - type: custom:advanced-camera-card-menu-state-icon
-        entity: input_boolean.do_not_disturb
-        state_color: true
-        tap_action:
-          action: toggle
-        alignment: opposing
-        priority: 41
-  - type: horizontal-stack
-    cards:
-      - show_name: true
-        show_icon: true
-        type: button
-        entity: cover.street_gate
-        show_state: true
-        tap_action:
-          action: toggle
-          confirmation:
-            text: Are you sure you want to open the street gate?
-        hold_action:
-          action: toggle
-      - show_name: true
-        show_icon: true
-        type: button
-        entity: cover.doorbell_door
-        show_state: true
-        tap_action:
-          action: toggle
-          confirmation:
-            text: Are you sure you want to open the door?
-        hold_action:
-          action: toggle
+        elements:
+          - type: custom:advanced-camera-card-conditional
+            conditions:
+              - condition: state
+                state: "on"
+                entity: input_boolean.doorbell_calling
+            elements:
+              - type: custom:advanced-camera-card-menu-icon
+                title: Decline
+                icon: mdi:phone-hangup
+                alignment: opposing
+                priority: 51
+                style:
+                  color: red
+                tap_action:
+                  - action: perform-action
+                    perform_action: input_boolean.turn_off
+                    data:
+                      entity_id: input_boolean.doorbell_calling
+          - type: custom:advanced-camera-card-menu-icon
+            title: Reload
+            icon: mdi:reload
+            priority: 40
+            tap_action:
+              - action: perform-action
+                perform_action: button.press
+                data:
+                  entity_id: button.restart_go2rtc
+              - action: custom:advanced-camera-card-action
+                advanced_camera_card_action: reload
+          - type: custom:advanced-camera-card-menu-state-icon
+            entity: input_boolean.do_not_disturb
+            state_color: true
+            tap_action:
+              action: toggle
+            alignment: opposing
+            priority: 41
+      - type: horizontal-stack
+        grid_options:
+          columns: 18
+        cards:
+          - show_name: true
+            show_icon: true
+            type: button
+            entity: cover.street_gate
+            show_state: true
+            tap_action:
+              action: toggle
+              confirmation:
+                text: Are you sure you want to open the street gate?
+            hold_action:
+              action: toggle
+          - show_name: true
+            show_icon: true
+            type: button
+            entity: cover.doorbell_door
+            show_state: true
+            tap_action:
+              action: toggle
+              confirmation:
+                text: Are you sure you want to open the door?
+            hold_action:
+              action: toggle
