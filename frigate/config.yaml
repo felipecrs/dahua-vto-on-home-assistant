@@ -3,8 +3,11 @@
 # (which plays HLS to Cast) reads the AAC as is, since go2rtc doesn't convert audio for RTSP readers.
 # Frigate 0.18.4 bundles go2rtc 1.9.14 and its dev branch 1.10.0, so run 1.11.0 yourself:
 # Frigate runs /config/go2rtc instead of its own copy when that file is executable.
-# TODO: drop the Frigate note once a Frigate release ships go2rtc 1.11.0 or later. There is no Frigate
-# issue or pull request for it yet; https://github.com/blakeblackshear/frigate/pull/25129 updated dev to 1.10.0.
+# TODO: drop the Frigate note once a Frigate release ships go2rtc 1.11.0 or later, see
+# https://github.com/blakeblackshear/frigate/issues/25275 (dev has 1.10.0 since
+# https://github.com/blakeblackshear/frigate/pull/25129).
+# TODO: AAC on both VTO streams works around go2rtc not converting audio for RTSP readers. Revisit if
+# https://github.com/AlexxIT/go2rtc/issues/2873 is implemented.
 go2rtc:
   streams:
     # Note: if your VTO has HTTPS enabled, make sure to add --https after fix_vto_codecs.sh
