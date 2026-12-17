@@ -64,11 +64,9 @@ sections:
           - low-performance
           - doorbell
         overrides:
-          # Touch screens running this dashboard in Fully have no sidebar or header, so the picture area is the whole screen.
-          # For screen aspects from 1.68 to 1.88 (16:9 is 1.78), `fill` distorts the picture by about 6% at most and removes the side bars.
-          # The menu overlays the picture here so it can use the whole screen.
+          # Fully has no sidebar or header, so on a touch screen the picture area is the whole screen.
+          # From aspect 1.68 to 1.88 (16:9 is 1.78), `fill` then distorts the picture by 6% at most.
           # Desktop windows are left out: a media query can't tell whether the Home Assistant sidebar is expanded.
-          # Other screens keep the default `contain`.
           - conditions:
               - condition: screen
                 media_query: "(orientation: landscape) and (pointer: coarse) and (min-aspect-ratio: 42/25) and (max-aspect-ratio: 47/25)"
