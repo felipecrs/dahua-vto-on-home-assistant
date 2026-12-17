@@ -87,7 +87,7 @@ It works well for me. I use the sub stream to record in Frigate.
 
 ### Configuring Frigate
 
-I am using Frigate 0.16 Beta. Beyond that, nothing outside of the usual. You can check [Frigate 0.16 Beta docs](https://deploy-preview-16390--frigate-docs.netlify.app/).
+I am using Frigate 0.18. Beyond that, nothing outside of the usual. You can check the [Frigate docs](https://docs.frigate.video/).
 
 The relevant section of my Frigate configuration file can be found [here](./frigate/config.yaml).
 
@@ -98,9 +98,15 @@ Make sure the [Frigate Home Assistant integration](https://docs.frigate.video/in
 
 ### Configuring go2rtc
 
-go2rtc runs inside Frigate 0.16 Beta in this setup. The go2rtc configuration is part of the Frigate configuration itself. The important thing here is to use the [`fix_vto_codecs.sh`](./frigate/fix_vto_codecs.sh) script to `echo` your VTO RTSP URLs.
+go2rtc runs inside Frigate 0.18 in this setup. The go2rtc configuration is part of the Frigate configuration itself. The important thing here is to use the [`fix_vto_codecs.sh`](./frigate/fix_vto_codecs.sh) script to `echo` your VTO RTSP URLs.
+
+Before you deploy it, check that your VTO allows AAC on the main stream, because the script sets it: `curl --digest -u admin:pass 'http://192.168.1.40/cgi-bin/encode.cgi?action=getConfigCaps&channel=0'` should list `AAC` in the `MainFormat` `Audio.CompressionTypes` line. If it doesn't, set the main stream back to `G.711A` in `fix_vto_codecs.sh` and add `rtsp://127.0.0.1:8554/doorbell_hd?audio=aac` as the first source of `doorbell`, so browsers and Home Assistant's stream still get AAC. On such a VTO the script's single `setConfig` request (it sets both streams) most likely fails, so `echo:` returns nothing and both doorbell streams drop.
 
 In my case, I added such script to `/addon_configs/ccab4aaf_frigate-beta/fix_vto_codecs.sh`. Make sure it has execution permission with `chmod +x /addon_configs/ccab4aaf_frigate-beta/fix_vto_codecs.sh`, otherwise go2rtc will not be able to execute it.
+
+The setup needs go2rtc 1.11.0 or later. The script sets AAC audio on both VTO streams, and go2rtc 1.11.0 converts it to G.722 for WebRTC viewers and converts the browser's microphone for the VTO speaker.
+
+Frigate 0.18.4 bundles go2rtc 1.9.14, so run a newer one yourself: download [`go2rtc_linux_amd64`](https://github.com/AlexxIT/go2rtc/releases/tag/v1.11.0) (or `go2rtc_linux_arm64`, to match your CPU) to `/addon_configs/ccab4aaf_frigate-beta/go2rtc` (`go2rtc` in the `/config` volume with Docker), make it executable with `chmod +x /addon_configs/ccab4aaf_frigate-beta/go2rtc`, and restart Frigate. Frigate runs `/config/go2rtc` instead of its own copy when that file is executable, and logs a warning saying so. Delete it once Frigate ships go2rtc 1.11.0 or later.
 
 > [!IMPORTANT]
 > Frigate 0.16.4 and later disable go2rtc's `echo:` source unless you allow it. In the Frigate app, turn on the `go2rtc_allow_arbitrary_exec` option in its configuration tab (enable "Show unused optional configuration options" to see it). With Docker, set the `GO2RTC_ALLOW_ARBITRARY_EXEC=true` environment variable. Without it, Frigate drops the doorbell streams. See [Frigate's docs](https://docs.frigate.video/configuration/restream/#security-restricted-stream-sources).
@@ -111,7 +117,7 @@ In my case, I added such script to `/addon_configs/ccab4aaf_frigate-beta/fix_vto
 > The script provides a `--https` flag in case your VTO has HTTPS enabled. Mine doesn't.
 
 > [!IMPORTANT]
-> Some VTOs like VTO2211G-WP do not support PCMA with 16000Hz (which yields better audio quality). If that is your case, try changing to 8000Hz in the `fix_vto_codecs.sh`:
+> Some VTOs like VTO2211G-WP did not support PCMA with 16000Hz (which yields better audio quality). If yours does not support AAC with 16000Hz either, try changing to 8000Hz in the `fix_vto_codecs.sh`:
 >
 > ```diff
 > - query+="&Encode[0].MainFormat[0].Audio.Frequency=16000"
