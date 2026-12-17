@@ -9,6 +9,7 @@ sections:
     cards:
       - type: custom:advanced-camera-card
         # 18 of the section's 24 columns. A full-width video can push the gate buttons below the fold.
+        # TODO: remove once a sections view can set its own column width (https://github.com/orgs/home-assistant/discussions/6012) or center a narrower card (https://github.com/home-assistant/frontend/discussions/22750).
         grid_options:
           columns: 18
         cameras:
