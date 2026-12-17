@@ -22,12 +22,6 @@ sections:
                 - 2-way-audio
             image:
               refresh_seconds: 1
-            dimensions:
-              layout:
-                fit: fill
-        dimensions:
-          aspect_ratio_mode: static
-          aspect_ratio: "16:9"
         live:
           controls:
             builtin: false
