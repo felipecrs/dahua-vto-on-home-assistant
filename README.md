@@ -56,7 +56,6 @@ In this setup, Asterisk will also be used to trigger the automation in Home Assi
 - [Advanced Camera Card](https://github.com/dermotduffy/advanced-camera-card) for 2-way audio communication within the Home Assistant dashboard
 - [Fully Kiosk Browser](https://www.fully-kiosk.com/) on a tablet for the doorbell interface
 - [Fully Kiosk Browser Home Assistant official integration](https://www.home-assistant.io/integrations/fully_kiosk/) to control the tablet from Home Assistant, like turning its screen on, navigating to the doorbell dashboard page, and ringing
-- [layout-card](https://github.com/thomasloven/lovelace-layout-card/) to allow the doorbell dashboard to use full width of my tablet screen in vertical orientation, while still displaying other larger displays in horizontal orientation nicely
 - [Home Assistant companion app](https://companion.home-assistant.io), to receive notifications when someone rings the doorbell
 - [Notifications for Android TV Home Assistant integration](https://www.home-assistant.io/integrations/nfandroidtv/), to receive notifications on my TVs when someone rings the doorbell
 
@@ -125,7 +124,7 @@ The code for my dashboard with the Advanced Camera Card configured can be found 
 
 It needs Advanced Camera Card 8 or later, which added the call button used to answer and hang up.
 
-My dashboard is configured to use [layout-card](https://github.com/thomasloven/lovelace-layout-card/), but you are free to make it use other dashboard types.
+It is a [sections view](https://www.home-assistant.io/dashboards/sections/) with two columns, so no custom layout card is needed. The card takes 18 of the section's 24 grid columns (75%, about 770 px in a desktop browser), because a full-width video can push the gate buttons below the fold. The card sits at the left edge of the centered block, about 130 px left of the page centre in my browser, because sections cannot center a card narrower than their section ([home-assistant/frontend#22750](https://github.com/home-assistant/frontend/discussions/22750)). The width is also fixed by the section columns instead of growing with the window. I have not tried this view on a phone or tablet yet.
 
 If the doorbell has a tablet to itself on the wall, use [`doorbell-tablet.yaml`](./home-assistant/dashboards/doorbell-tablet.yaml) instead. It is the same card in a `panel` view, without the gate buttons. The video keeps the camera's aspect ratio and sits at the top, under the menu. `overrides` with screen media queries pick the menu style and button size for the tablet's orientation: `overlay` suits short landscape tablets, and `outside` suits any screen that leaves a bar for the menu. Use `doorbell.yaml` when the card shares the dashboard with other cards.
 
