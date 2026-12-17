@@ -12,6 +12,7 @@
   "kioskExitGesture": "2",
   "kioskHomeStartURL": true,
   "kioskMode": true,
+  "kioskPin": "1234",
   "launchOnBoot": true,
   "mdmDisableADB": false,
   "mdmDisableAppsFromUnknownSources": false,
@@ -24,6 +25,7 @@
   "motionDetection": true,
   "preventSleepWhileScreenOff": true,
   "reloadOnWifiOn": true,
+  "remoteAdminPassword": "placeholder-change-me",
   "resetWifiOnDisconnection": true,
   "screenBrightness": "200",
   "showNavigationBar": true,
@@ -36,5 +38,7 @@
   "wakeupOnPowerConnect": true,
   "webcamAccess": true,
   "webviewDebugging": true,
-  "wifiMode": "1"
+  "wifiKey": "your-wifi-password",
+  "wifiMode": "1",
+  "wifiSSID": "your-wifi-name"
 }

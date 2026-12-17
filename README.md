@@ -134,14 +134,13 @@ My dashboard is configured to use [layout-card](https://github.com/thomasloven/l
 
 My [Fully Kiosk Browser](https://www.fully-kiosk.com) `settings.json` can be found [here](./fully-kiosk-browser/fully-settings.json). It only lists the settings that differ from Fully's defaults. Do not forget to have the [Fully Kiosk Browser official Home Assistant integration](https://www.home-assistant.io/integrations/fully_kiosk) configured, since it is used in the automations.
 
-After importing it, set a kiosk PIN and a Remote Admin password. The file does not include them.
+Before importing it, replace the placeholder values of `kioskPin` and `remoteAdminPassword`, and edit or remove `wifiSSID` and `wifiKey`, because Fully may try to join a network with that name.
 
 A few settings worth knowing about:
 
 - On the tablet itself, open the Home Assistant profile, go to "This browser" and turn "Suspend background connections" off (older versions call it "Automatically close connection"). It is stored in the browser, so turning it off for the same user on another device does nothing. Together with `lazy_unload: [unselected]` in the dashboard, which keeps the stream loaded while the page is hidden, it cut the time from screen on to video from 12.7 s to under 5 s for me.
-- `preventSleepWhileScreenOff` keeps the CPU awake while the screen is off, so the Remote Admin connection that the Home Assistant integration uses stays reliable.
-- `motionDetection` is on, but I suggest turning it off on tablets with little memory. On a 1 GB Android Go tablet (Multilaser M9S-Go, Android 8.1, Chrome 138 as WebView), Fully crashed within about 3 s of every screen wake with it on (3 of 3 sleep/wake cycles) and never with it off (0 of 3). The log showed the camera being opened right before each crash.
-- `mdmDisableADB` stays `false` on purpose. I turn ADB on now and then for debugging, so I don't enforce it off on any tablet.
+- `preventSleepWhileScreenOff` keeps the CPU awake while the screen is off, for a reliable Remote Admin or Fully Cloud connection if the device runs on battery.
+- `motionDetection` is on, but on a 1 GB Android Go tablet it made Fully crash on every screen wake, so turn it off on low-memory tablets.
 
 ### Configuring Home Assistant
 
