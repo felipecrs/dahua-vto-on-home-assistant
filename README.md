@@ -114,10 +114,10 @@ The setup needs go2rtc 1.11.0 or later. The script sets AAC audio on both VTO st
 > The script provides a `--https` flag in case your VTO has HTTPS enabled. Mine doesn't.
 
 > [!NOTE]
-> The script sets AAC on the main stream too. Check that your VTO allows it: `curl --digest -u admin:pass 'http://192.168.1.40/cgi-bin/encode.cgi?action=getConfigCaps&channel=0'` should list `AAC` in `caps.MainFormat[0].Audio.CompressionTypes`. If it doesn't, set the main stream back to `G.711A` in `fix_vto_codecs.sh` and add `rtsp://127.0.0.1:8554/doorbell_hd?audio=aac` as the first source of `doorbell`, so browsers and Home Assistant's stream still get AAC.
+> The script sets AAC on the main stream too. Check that your VTO allows it: `curl --digest -u admin:pass 'http://192.168.1.40/cgi-bin/encode.cgi?action=getConfigCaps&channel=0'` should list `AAC` in the `MainFormat` `Audio.CompressionTypes` line. If it doesn't, set the main stream back to `G.711A` in `fix_vto_codecs.sh` and add `rtsp://127.0.0.1:8554/doorbell_hd?audio=aac` as the first source of `doorbell`, so browsers and Home Assistant's stream still get AAC.
 
 > [!IMPORTANT]
-> Some VTOs like VTO2211G-WP do not support PCMA with 16000Hz (which yields better audio quality). If that is your case, try changing to 8000Hz in the `fix_vto_codecs.sh`:
+> Some VTOs like VTO2211G-WP did not support PCMA with 16000Hz (which yields better audio quality). If yours does not support AAC with 16000Hz either, try changing to 8000Hz in the `fix_vto_codecs.sh`:
 >
 > ```diff
 > - query+="&Encode[0].MainFormat[0].Audio.Frequency=16000"

@@ -80,7 +80,7 @@ fi
 query="action=setConfig"
 # Ensure audio is enabled in main stream
 query+="&Encode[0].MainFormat[0].AudioEnable=true"
-# AAC: lower noise floor than PCMA, plays in Home Assistant's stream (so Cast) and in browsers through go2rtc 1.11.0+
+# AAC: plays in Home Assistant's stream (so Cast) and in browsers through go2rtc 1.11.0+, and had a lower noise floor than PCMA on mine
 query+="&Encode[0].MainFormat[0].Audio.Compression=AAC"
 # 16000Hz yields better audio quality, but try 8000Hz if your VTO does not support it
 query+="&Encode[0].MainFormat[0].Audio.Frequency=16000"
