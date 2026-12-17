@@ -103,7 +103,9 @@ go2rtc runs inside Frigate 0.18 in this setup. The go2rtc configuration is part 
 
 In my case, I added such script to `/addon_configs/ccab4aaf_frigate-beta/fix_vto_codecs.sh`. Make sure it has execution permission with `chmod +x /addon_configs/ccab4aaf_frigate-beta/fix_vto_codecs.sh`, otherwise go2rtc will not be able to execute it.
 
-The setup needs go2rtc 1.11.0 or later. The script sets AAC audio on both VTO streams, and go2rtc 1.11.0 converts it to G.722 for WebRTC viewers and converts the browser's microphone for the VTO speaker. Frigate 0.18.4 bundles go2rtc 1.9.14, so run a newer one yourself: download [`go2rtc_linux_amd64`](https://github.com/AlexxIT/go2rtc/releases/tag/v1.11.0) (or `go2rtc_linux_arm64`, to match your CPU) to `/addon_configs/ccab4aaf_frigate-beta/go2rtc`, make it executable with `chmod +x /addon_configs/ccab4aaf_frigate-beta/go2rtc`, and restart Frigate. Frigate runs `/config/go2rtc` instead of its own copy when that file is executable, and logs a warning saying so. Delete it once Frigate ships go2rtc 1.11.0 or later.
+The setup needs go2rtc 1.11.0 or later. The script sets AAC audio on both VTO streams, and go2rtc 1.11.0 converts it to G.722 for WebRTC viewers and converts the browser's microphone for the VTO speaker.
+
+Frigate 0.18.4 bundles go2rtc 1.9.14, so run a newer one yourself: download [`go2rtc_linux_amd64`](https://github.com/AlexxIT/go2rtc/releases/tag/v1.11.0) (or `go2rtc_linux_arm64`, to match your CPU) to `/addon_configs/ccab4aaf_frigate-beta/go2rtc` (`go2rtc` in the `/config` volume with Docker), make it executable with `chmod +x /addon_configs/ccab4aaf_frigate-beta/go2rtc`, and restart Frigate. Frigate runs `/config/go2rtc` instead of its own copy when that file is executable, and logs a warning saying so. Delete it once Frigate ships go2rtc 1.11.0 or later.
 
 > [!IMPORTANT]
 > Frigate 0.16.4 and later disable go2rtc's `echo:` source unless you allow it. In the Frigate app, turn on the `go2rtc_allow_arbitrary_exec` option in its configuration tab (enable "Show unused optional configuration options" to see it). With Docker, set the `GO2RTC_ALLOW_ARBITRARY_EXEC=true` environment variable. Without it, Frigate drops the doorbell streams. See [Frigate's docs](https://docs.frigate.video/configuration/restream/#security-restricted-stream-sources).
@@ -114,7 +116,7 @@ The setup needs go2rtc 1.11.0 or later. The script sets AAC audio on both VTO st
 > The script provides a `--https` flag in case your VTO has HTTPS enabled. Mine doesn't.
 
 > [!NOTE]
-> The script sets AAC on the main stream too. Check that your VTO allows it: `curl --digest -u admin:pass 'http://192.168.1.40/cgi-bin/encode.cgi?action=getConfigCaps&channel=0'` should list `AAC` in the `MainFormat` `Audio.CompressionTypes` line. If it doesn't, set the main stream back to `G.711A` in `fix_vto_codecs.sh` and add `rtsp://127.0.0.1:8554/doorbell_hd?audio=aac` as the first source of `doorbell`, so browsers and Home Assistant's stream still get AAC.
+> The script sets AAC on the main stream too. Check that your VTO allows it: `curl --digest -u admin:pass 'http://192.168.1.40/cgi-bin/encode.cgi?action=getConfigCaps&channel=0'` should list `AAC` in the `MainFormat` `Audio.CompressionTypes` line. If it doesn't, set the main stream back to `G.711A` in `fix_vto_codecs.sh` and add `rtsp://127.0.0.1:8554/doorbell_hd?audio=aac` as the first source of `doorbell`, so browsers and Home Assistant's stream still get AAC. If you skip the check on a VTO without AAC on the main stream, the script's single `setConfig` request (it sets both streams) most likely fails, so `echo:` returns nothing and both doorbell streams drop. I haven't tried that.
 
 > [!IMPORTANT]
 > Some VTOs like VTO2211G-WP did not support PCMA with 16000Hz (which yields better audio quality). If yours does not support AAC with 16000Hz either, try changing to 8000Hz in the `fix_vto_codecs.sh`:
