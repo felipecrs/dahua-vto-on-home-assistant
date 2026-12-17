@@ -127,6 +127,8 @@ It needs Advanced Camera Card 8 or later, which added the call button used to an
 
 My dashboard is configured to use [layout-card](https://github.com/thomasloven/lovelace-layout-card/), but you are free to make it use other dashboard types.
 
+If the doorbell has a tablet to itself on the wall, use [`doorbell-tablet.yaml`](./home-assistant/dashboards/doorbell-tablet.yaml) instead. It is the same card in a `panel` view, without the gate buttons. The video keeps the camera's aspect ratio and sits at the top, under the menu. `overrides` with screen media queries pick the menu style and button size for the tablet's orientation: `overlay` suits short landscape tablets, and `outside` suits any screen that leaves a bar for the menu. Use `doorbell.yaml` when the card shares the dashboard with other cards.
+
 > [!IMPORTANT]
 > It is mandatory that you access your Home Assistant through HTTPS for microphone to work. This is a browser restriction for allowing websites to use your microphone.
 

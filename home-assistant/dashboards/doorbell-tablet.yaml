@@ -1,0 +1,137 @@
+title: Doorbell
+path: doorbell
+icon: mdi:doorbell-video
+type: panel
+cards:
+  - type: custom:advanced-camera-card
+    cameras:
+      - camera_entity: camera.doorbell
+        live_provider: go2rtc
+        capabilities:
+          disable_except:
+            - live
+            - 2-way-audio
+          force:
+            - 2-way-audio
+        image:
+          refresh_seconds: 1
+        dimensions:
+          layout:
+            position:
+              y: 0
+    live:
+      controls:
+        builtin: false
+        call:
+          enabled: false
+      # The low-performance profile sets this to false.
+      show_image_during_load: true
+      # The low-performance profile sets this to [unselected, hidden].
+      lazy_unload:
+        - unselected
+      microphone:
+        auto_unmute:
+          - call
+        mute_after_microphone_mute_seconds: 120
+      auto_unmute:
+        - microphone
+    menu:
+      auto_hide: []
+      style: overlay
+      button_size: 85
+      buttons:
+        fullscreen:
+          enabled: false
+        live:
+          enabled: false
+        microphone:
+          enabled: true
+          priority: 49
+          type: toggle
+        mute:
+          enabled: true
+    profiles:
+      - low-performance
+      - doorbell
+    overrides:
+      - conditions:
+          - condition: call
+            call:
+              - idle
+              - ringing
+        merge:
+          menu:
+            buttons:
+              call:
+                style:
+                  color: green
+      - conditions:
+          - condition: screen
+            media_query: "(orientation: landscape) and (min-height: 700px) and (max-aspect-ratio: 16/9)"
+        merge:
+          menu:
+            style: outside
+            button_size: 56
+      - conditions:
+          - condition: screen
+            media_query: "(orientation: portrait)"
+        merge:
+          menu:
+            style: outside
+            button_size: 56
+      - conditions:
+          - condition: screen
+            media_query: "(orientation: portrait) and (max-width: 480px)"
+        merge:
+          menu:
+            button_size: 44
+    automations:
+      - triggers:
+          - trigger: call
+            to: answered
+        actions:
+          - action: perform-action
+            perform_action: dahua.vto_cancel_call
+            data:
+              entity_id: camera.doorbell_dahua_main
+          - action: perform-action
+            perform_action: input_boolean.turn_off
+            data:
+              entity_id: input_boolean.doorbell_calling
+    elements:
+      - type: custom:advanced-camera-card-conditional
+        conditions:
+          - condition: state
+            state: "on"
+            entity: input_boolean.doorbell_calling
+        elements:
+          - type: custom:advanced-camera-card-menu-icon
+            title: Decline
+            icon: mdi:phone-hangup
+            alignment: opposing
+            priority: 51
+            style:
+              color: red
+            tap_action:
+              - action: perform-action
+                perform_action: input_boolean.turn_off
+                data:
+                  entity_id: input_boolean.doorbell_calling
+      - type: custom:advanced-camera-card-menu-icon
+        title: Reload
+        icon: mdi:reload
+        priority: 40
+        tap_action:
+          - action: perform-action
+            perform_action: button.press
+            data:
+              entity_id: button.restart_go2rtc
+          - action: custom:advanced-camera-card-action
+            advanced_camera_card_action: reload
+      - type: custom:advanced-camera-card-menu-state-icon
+        entity: input_boolean.do_not_disturb
+        state_color: true
+        tap_action:
+          action: toggle
+        alignment: opposing
+        priority: 41

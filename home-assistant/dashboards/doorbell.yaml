@@ -31,15 +31,14 @@ cards:
         builtin: false
         call:
           enabled: false
+      # The low-performance profile sets this to false.
       show_image_during_load: true
-      draggable: false
+      # The low-performance profile sets this to [unselected, hidden].
       lazy_unload:
         - unselected
       microphone:
-        always_connected: false
         auto_unmute:
           - call
-        auto_mute: []
         mute_after_microphone_mute_seconds: 120
       auto_unmute:
         - microphone
@@ -47,7 +46,6 @@ cards:
       auto_hide: []
       buttons:
         call:
-          enabled: true
           alignment: opposing
           priority: 49
         fullscreen:
@@ -60,7 +58,6 @@ cards:
           enabled: true
           type: toggle
       style: outside
-      position: top
       button_size: 85
       alignment: right
     profiles:
