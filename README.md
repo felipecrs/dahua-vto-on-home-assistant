@@ -153,9 +153,9 @@ deno run --allow-net --allow-read sync-settings.ts apply tablet.local --yes
 deno run --allow-net --allow-read --allow-write sync-settings.ts pull tablet.local
 ```
 
-- `diff` lists the settings that differ, and also the ones the tablet changed from Fully's defaults that this file doesn't have. It exits with 1 when something differs.
+- `diff` lists the settings that differ, the ones this file has but the tablet's Fully doesn't list, and the ones the tablet changed from Fully's defaults that this file doesn't have. It exits with 1 when a setting differs.
 - `apply` only shows what would change until you add `--yes`. Then it changes those settings and reads the tablet back to check them.
-- `pull` writes the tablet's settings into `fully-settings.json` (defaults removed, credentials back to placeholders), in place of exporting them by hand and running `remove-defaults.ts`. It keeps the file's `startURL` and `deviceName`.
+- `pull` writes the tablet's settings into `fully-settings.json` (defaults removed, credentials back to placeholders), in place of exporting them by hand and running `remove-defaults.ts`. It keeps the file's `startURL` and `deviceName`, and adds no setting that [`default-settings.json`](./fully-kiosk-browser/clean-up-settings/default-settings.json) (from 2024) doesn't know, because a newer Fully's own defaults can't be told from changes.
 - Credentials, `startURL` and `deviceName` are never compared. To use another value for one run, add `--set startURL=http://homeassistant.local:8123/lovelace/0`.
 - Copy [`secrets.example.yaml`](./fully-kiosk-browser/secrets.example.yaml) to `secrets.yaml`, which git ignores, to hold `remoteAdminPassword`, `kioskPin`, `wifiSSID` and `wifiKey`, and remove the lines you don't need, because the example values are refused. `apply --yes` sets the ones it finds there and asks for the others with hidden input (leave one empty to skip it). If the tablet doesn't accept the Remote Admin password from the file, as on a new tablet, it asks for the current one and sets the new one last.
 

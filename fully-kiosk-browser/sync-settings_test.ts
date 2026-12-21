@@ -19,6 +19,7 @@ const secretValues = [
 
 const reference = {
   batteryWarning: "30",
+  disablePowerButton: false,
   enablePullToRefresh: true,
   kioskPin: "1234",
   remoteAdminPassword: "placeholder-change-me",
@@ -34,6 +35,7 @@ function fakeTablet({ echoValues = false } = {}) {
     ...defaultSettings,
     ...reference,
     batteryWarning: 30, // Fully may report a number where the file has text.
+    brandNewSetting: "50", // Not in default-settings.json.
     screenBrightness: "120",
     startURL: "http://another-dashboard.local/",
     deviceName: "Kitchen",
@@ -43,6 +45,7 @@ function fakeTablet({ echoValues = false } = {}) {
     remoteAdminPassword: "tablet-pw",
     wifiKey: "tablet-wifi-key",
   };
+  delete live.disablePowerButton; // This Fully does not list it.
   let password = "tablet-pw";
   const sets: string[] = [];
   const server = Deno.serve(
@@ -102,6 +105,9 @@ Deno.test("diff reports a real difference and ignores credentials", async () => 
       'screenBrightness: reference "200", tablet "120"',
     );
     assertStringIncludes(text(), "actionBarTitle");
+    assertStringIncludes(text(), "this Fully does not list them");
+    assertStringIncludes(text(), "not in default-settings.json");
+    assertFalse(text().includes("brandNewSetting"));
     assertStringIncludes(text(), "ignored");
     for (const ignored of ["startURL", "kioskPin", "wifiKey", "Kitchen"]) {
       assertFalse(text().includes(ignored), ignored);

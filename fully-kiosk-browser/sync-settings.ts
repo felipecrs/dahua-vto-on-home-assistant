@@ -208,18 +208,22 @@ function wantedSettings(reference: Settings, overrides: Settings): Settings {
 
 function compare(wanted: Settings, live: Settings, overrides: Settings) {
   const differ = Object.entries(wanted)
-    .filter(([key, value]) => !(key in live) || !same(live[key], value))
+    .filter(([key, value]) => key in live && !same(live[key], value))
     .map(([key, want]) => ({ key, want, have: live[key] }));
-  const extra = Object.entries(live)
-    .filter(([key, value]) =>
-      !(key in wanted) && !ignoredKeys.includes(key) &&
-      !(key in defaultSettings &&
-        same(value, (defaultSettings as Settings)[key]))
-    );
+  // Settings this Fully does not list: it may be older or newer than the reference.
+  const absent = Object.keys(wanted).filter((key) => !(key in live));
+  const others = Object.entries(live)
+    .filter(([key]) => !(key in wanted) && !ignoredKeys.includes(key));
+  const extra = others.filter(([key, value]) =>
+    key in defaultSettings && !same(value, (defaultSettings as Settings)[key])
+  );
+  // default-settings.json is older than the tablet's Fully, so it cannot say
+  // whether the settings it lacks are at their defaults.
+  const unknown = others.filter(([key]) => !(key in defaultSettings)).length;
   const ignored = ignoredKeys.filter((key) =>
     key in live && !(key in overrides)
   );
-  return { differ, extra, ignored };
+  return { differ, absent, extra, unknown, ignored };
 }
 
 const show = (value: unknown) =>
@@ -233,18 +237,30 @@ function report(
   heading: string,
   line: (d: Difference) => string,
 ) {
-  const { differ, extra, ignored } = result;
+  const { differ, absent, extra, unknown, ignored } = result;
   if (differ.length) {
     env.log(`\n${heading} (${differ.length}):`);
     for (const difference of differ) env.log(`  ${line(difference)}`);
   } else {
-    env.log("\nEvery setting of the reference is on the tablet.");
+    env.log("\nNo setting differs from the reference.");
+  }
+  if (absent.length) {
+    env.log(
+      `\nIn the reference, but this Fully does not list them, so apply skips them (${absent.length}):\n  ${
+        absent.join(", ")
+      }`,
+    );
   }
   if (extra.length) {
     env.log(
       `\nNon-default on the tablet, not in the reference (${extra.length}, apply leaves them alone):`,
     );
     for (const [key, value] of extra) env.log(`  ${key}: ${show(value)}`);
+  }
+  if (unknown) {
+    env.log(
+      `\n${unknown} settings are not in default-settings.json (newer than it), so they can't be compared with Fully's defaults.`,
+    );
   }
   env.log(`\n${ignored.length} credential and per-tablet settings ignored.`);
 }
@@ -311,6 +327,14 @@ export async function run(
       if (key in reference && same(reference[key], pulled[key])) {
         pulled[key] = reference[key];
       }
+    }
+    // Settings default-settings.json lacks can't be told from defaults, so only
+    // the ones the reference already lists are kept.
+    for (const key in pulled) {
+      if (
+        !(key in defaultSettings) && !(key in placeholders) &&
+        !(key in reference)
+      ) delete pulled[key];
     }
     // The tablet's own start URL and name stay out of the public file.
     for (const key of perTablet) {
