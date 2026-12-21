@@ -57,19 +57,24 @@ const defaultEnv: Env = {
 
 class AuthError extends Error {}
 
-/** Flat `name: value` lines, like Home Assistant's secrets.yaml. Values stay text, so a PIN keeps its leading zeros. */
+/** Flat `name: value` lines, like Home Assistant's secrets.yaml. Values stay text, so a PIN keeps its leading zeros. A ` #` starts a comment unless the value is quoted. */
 export function parseSecrets(text: string): Record<string, string> {
   const secrets: Record<string, string> = {};
   for (const line of text.split(/\r?\n/)) {
-    const match = line.match(/^([A-Za-z]\w*):[ \t]*(.*?)[ \t]*$/);
-    if (match) secrets[match[1]] = match[2].replace(/^(["'])(.*)\1$/, "$2");
+    const match = line.match(
+      /^([A-Za-z]\w*):[ \t]*(?:"([^"]*)"|'([^']*)'|(.*?))[ \t]*(?:[ \t]#.*)?$/,
+    );
+    if (match) secrets[match[1]] = match[2] ?? match[3] ?? match[4];
   }
   return secrets;
 }
 
-/** Fully takes the password in the query string, and some errors quote the whole URL. */
+/** Fully takes the password, and the value of a setter, in the query string, and some errors quote the whole URL. */
 export function maskPassword(text: string, password: string) {
-  const masked = text.replace(/password=[^&\s)]*/g, "password=***");
+  const masked = text.replace(
+    /([?&](?:password|value)=)[^&\s)]*/g,
+    "$1***",
+  );
   return password ? masked.replaceAll(password, "***") : masked;
 }
 
@@ -137,7 +142,7 @@ async function readIfExists(path: string) {
 
 function tabletUrl(host: string) {
   const url = new URL(/^https?:\/\//.test(host) ? host : `http://${host}`);
-  if (!url.port) url.port = "2323";
+  if (!/:\d+\/?$/.test(host)) url.port = "2323";
   return url;
 }
 
@@ -182,6 +187,9 @@ function parseOverrides(pairs: string[], reference: Settings) {
       );
     }
     const known = reference[key] ?? (defaultSettings as Settings)[key];
+    if (typeof known === "boolean" && !["true", "false"].includes(value)) {
+      throw new Error(`--set ${key}: use true or false, got "${value}"`);
+    }
     overrides[key] = typeof known === "boolean" ? value === "true" : value;
   }
   return overrides;
@@ -248,6 +256,11 @@ export async function run(
     string: ["set"],
     boolean: ["yes", "help"],
     collect: ["set"],
+    // A typo such as --st would otherwise drop an override silently.
+    unknown: (arg, key) => {
+      if (key) throw new Error(`Unknown option ${arg}`);
+      return true;
+    },
   });
   const [command, host] = args._.map(String);
   if (args.help || !["diff", "apply", "pull"].includes(command) || !host) {
@@ -256,6 +269,13 @@ export async function run(
   }
 
   const secrets = parseSecrets(await readIfExists(env.secretsPath));
+  for (const [name, placeholder] of Object.entries(placeholders)) {
+    if (secrets[name] === placeholder) {
+      throw new Error(
+        `secrets.yaml: ${name} still has the example value. Fill it in or remove the line.`,
+      );
+    }
+  }
   const reference = await loadReference(env);
   const overrides = parseOverrides(args.set, reference);
   const wanted = wantedSettings(reference, overrides);
@@ -264,6 +284,12 @@ export async function run(
 
   if (command === "pull") {
     const pulled = removeDefaults(live);
+    // Keep the reference's own value when it only differs in type ("30" and 30).
+    for (const key in pulled) {
+      if (key in reference && same(reference[key], pulled[key])) {
+        pulled[key] = reference[key];
+      }
+    }
     // The tablet's own start URL and name stay out of the public file.
     for (const key of perTablet) {
       if (key in reference) pulled[key] = reference[key];
@@ -337,13 +363,16 @@ export async function run(
   }
   for (const name of appliedCredentials) {
     const value = secrets[name] ?? env.ask(`${name} to set (empty to skip)`);
-    if (
-      !value || (name === "remoteAdminPassword" && value === tablet.password)
-    ) {
+    const current = name === "remoteAdminPassword"
+      ? tablet.password
+      : live[name];
+    if (!value) {
       env.log(`  skipped ${name} (no value given)`);
+    } else if (current !== undefined && same(current, value)) {
+      env.log(`  skipped ${name} (the tablet has it already)`);
     } else if (
       await outcome(
-        `${name} (cannot be read back)`,
+        `${name} (sent, not verified)`,
         () => tablet.set(name, value),
       )
     ) {

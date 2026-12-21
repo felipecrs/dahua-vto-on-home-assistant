@@ -157,9 +157,9 @@ deno run --allow-net --allow-read --allow-write sync-settings.ts pull tablet.loc
 - `apply` only shows what would change until you add `--yes`. Then it changes those settings and reads the tablet back to check them.
 - `pull` writes the tablet's settings into `fully-settings.json` (defaults removed, credentials back to placeholders), in place of exporting them by hand and running `remove-defaults.ts`. It keeps the file's `startURL` and `deviceName`.
 - Credentials, `startURL` and `deviceName` are never compared. To use another value for one run, add `--set startURL=http://homeassistant.local:8123/lovelace/0`.
-- Copy [`secrets.example.yaml`](./fully-kiosk-browser/secrets.example.yaml) to `secrets.yaml`, which git ignores, to hold `remoteAdminPassword`, `kioskPin`, `wifiSSID` and `wifiKey`. `apply --yes` sets the ones it finds there and asks for the others with hidden input (leave one empty to skip it). If the tablet doesn't accept the Remote Admin password from the file, as on a new tablet, it asks for the current one and sets the new one last.
+- Copy [`secrets.example.yaml`](./fully-kiosk-browser/secrets.example.yaml) to `secrets.yaml`, which git ignores, to hold `remoteAdminPassword`, `kioskPin`, `wifiSSID` and `wifiKey`, and remove the lines you don't need, because the example values are refused. `apply --yes` sets the ones it finds there and asks for the others with hidden input (leave one empty to skip it). If the tablet doesn't accept the Remote Admin password from the file, as on a new tablet, it asks for the current one and sets the new one last.
 
-Fully takes the password in the URL, so use this only on a network you trust, or put an HTTPS certificate on the tablet and pass `https://tablet.local:2323`.
+Fully takes the password in the URL, so use this only on a network you trust, or put an HTTPS certificate on the tablet and pass `https://tablet.local:2323` (add `--cert` to `deno run` if your own CA signed it).
 
 A few settings worth knowing about:
 

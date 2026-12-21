@@ -17,6 +17,7 @@ const secretValues = [
 ];
 
 const reference = {
+  batteryWarning: "30",
   enablePullToRefresh: true,
   kioskPin: "1234",
   remoteAdminPassword: "placeholder-change-me",
@@ -31,6 +32,7 @@ function fakeTablet() {
   const live: Record<string, unknown> = {
     ...defaultSettings,
     ...reference,
+    batteryWarning: 30, // Fully may report a number where the file has text.
     screenBrightness: "120",
     startURL: "http://another-dashboard.local/",
     deviceName: "Kitchen",
@@ -139,15 +141,18 @@ Deno.test("apply --yes sends only the differing keys, credentials from the file,
     ].join("\n"),
   );
   try {
+    tablet.live.enablePullToRefresh = false;
     // The tablet still has its old password, so it is asked for.
     assertEquals(await run(["apply", tablet.host, "--yes"], env), 0);
     assertEquals(tablet.sets, [
+      "setBooleanSetting enablePullToRefresh",
       "setStringSetting screenBrightness",
       "setStringSetting wifiSSID",
       "setStringSetting wifiKey",
       "setStringSetting kioskPin",
       "setStringSetting remoteAdminPassword",
     ]);
+    assertEquals(tablet.live.enablePullToRefresh, true);
     assertEquals(tablet.live.screenBrightness, "200");
     assertEquals(tablet.live.startURL, "http://another-dashboard.local/");
     assertStringIncludes(text(), "every setting matches");
@@ -169,8 +174,9 @@ Deno.test("secrets never reach the output or an error", async () => {
     const error = await assertRejects(() => run(["diff", gone.host], env));
     // Older Deno versions quote the whole request URL in the error.
     const quoted =
-      "error sending request for url (http://h:2323/?cmd=x&password=p%40ss%29): refused";
-    assertFalse(maskPassword(quoted, "p@ss)").includes("p%40ss"));
+      "error sending request for url (http://h:2323/?cmd=setStringSetting&key=wifiKey&value=s3cr3t&type=json&password=p%40ss%29): refused";
+    const masked = maskPassword(quoted, "p@ss)");
+    assertFalse(masked.includes("p%40ss") || masked.includes("s3cr3t"));
     for (const secret of secretValues) {
       assertFalse(text().includes(secret), secret);
       assertFalse((error as Error).message.includes(secret), secret);
@@ -181,6 +187,13 @@ Deno.test("secrets never reach the output or an error", async () => {
       Error,
       "secrets.yaml",
     );
+    // The example file's values are not real credentials.
+    await Deno.writeTextFile(env.secretsPath, "kioskPin: 1234");
+    await assertRejects(
+      () => run(["apply", tablet.host, "--yes"], env),
+      Error,
+      "example value",
+    );
   } finally {
     await tablet.close();
   }
@@ -189,7 +202,7 @@ Deno.test("secrets never reach the output or an error", async () => {
 Deno.test("secrets file parses as text, comments and quotes aside", () => {
   assertEquals(
     parseSecrets(
-      "# note\nkioskPin: \"0420\"\nwifiSSID: My Net\nwifiKey: 'a: b #c'\r\nremoteAdminPassword:   pw  \n\n",
+      "# note\nkioskPin: \"0420\"\nwifiSSID: My Net\nwifiKey: 'a: b #c'\r\nremoteAdminPassword:   pw  # note\n\n",
     ),
     {
       kioskPin: "0420",
