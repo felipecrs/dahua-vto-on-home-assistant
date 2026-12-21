@@ -1,2 +1,5 @@
 # Raw Fully export that remove-defaults.ts reads. It has the real PIN, password and Wi-Fi details.
 fully-kiosk-browser/clean-up-settings/fully-settings.json
+
+# Passwords that sync-settings.ts sends to the tablet.
+fully-kiosk-browser/secrets.yaml
