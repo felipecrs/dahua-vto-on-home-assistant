@@ -9,6 +9,7 @@ import { defaultSettings } from "./clean-up-settings/settings.ts";
 import { type Env, maskPassword, parseSecrets, run } from "./sync-settings.ts";
 
 const secretValues = [
+  "enc-secret",
   "tablet-pw",
   "new-pw",
   "pin-0420",
@@ -28,7 +29,7 @@ const reference = {
 };
 
 /** A tablet that answers like Fully's Remote Admin, and remembers what it was asked. */
-function fakeTablet() {
+function fakeTablet({ echoValues = false } = {}) {
   const live: Record<string, unknown> = {
     ...defaultSettings,
     ...reference,
@@ -38,6 +39,7 @@ function fakeTablet() {
     deviceName: "Kitchen",
     actionBarTitle: "Kept by hand",
     kioskPin: "tablet-pin",
+    kioskPinEnc: "enc-secret",
     remoteAdminPassword: "tablet-pw",
     wifiKey: "tablet-wifi-key",
   };
@@ -55,6 +57,12 @@ function fakeTablet() {
       const key = query.get("key")!;
       const value = query.get("value")!;
       sets.push(`${cmd} ${key}`);
+      if (echoValues) {
+        return Response.json({
+          status: "Error",
+          statustext: `Cannot set ${key} to ${value}`,
+        });
+      }
       live[key] = cmd === "setBooleanSetting" ? value === "true" : value;
       if (key === "remoteAdminPassword") password = value;
       return Response.json({ status: "OK", statustext: `Saved ${key}` });
@@ -168,6 +176,14 @@ Deno.test("secrets never reach the output or an error", async () => {
   );
   try {
     await run(["apply", tablet.host, "--yes"], env);
+    // A tablet that refuses the credentials and says what it was sent.
+    const refusing = fakeTablet({ echoValues: true });
+    try {
+      assertEquals(await run(["apply", refusing.host, "--yes"], env), 1);
+    } finally {
+      await refusing.close();
+    }
+    assertStringIncludes(text(), "FAILED  kioskPin");
     // Nothing listens on the port of a tablet that was shut down.
     const gone = fakeTablet();
     await gone.close();
@@ -181,7 +197,8 @@ Deno.test("secrets never reach the output or an error", async () => {
       assertFalse(text().includes(secret), secret);
       assertFalse((error as Error).message.includes(secret), secret);
     }
-    assertFalse((error as Error).message.includes("password="));
+    // The cause of the failure may quote the URL, with the password masked.
+    assertFalse(/password=(?!\*\*\*)/.test((error as Error).message));
     await assertRejects(
       () => run(["apply", tablet.host, "--set", "kioskPin=1111"], env),
       Error,

@@ -14,16 +14,24 @@ export const placeholders = {
 };
 
 // Dropped altogether: newer exports store the PIN and the password encrypted
-// (*Enc) and the Wi-Fi network in wifiConfiguration, and the rest are other credentials.
+// (*Enc) and the Wi-Fi network in wifiConfiguration, and the rest are other
+// credentials and the address or user name of other services.
 export const dropped = [
   "authPassword",
+  "authUsername",
   "clientCaPassword",
   "kioskPinEnc",
   "kioskWifiPin",
   "mqttBrokerPassword",
+  "mqttBrokerUrl",
+  "mqttBrokerUsername",
+  "mqttClientId",
   "remoteAdminPasswordEnc",
+  "sebConfigKey",
+  "sebExamKey",
   "volumeLicenseKey",
   "wifiConfiguration",
+  "wifiEnterpriseIdentity",
   "wifiEnterprisePassword",
 ];
 

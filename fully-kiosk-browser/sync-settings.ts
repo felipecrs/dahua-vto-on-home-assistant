@@ -60,7 +60,7 @@ class AuthError extends Error {}
 /** Flat `name: value` lines, like Home Assistant's secrets.yaml. Values stay text, so a PIN keeps its leading zeros. A ` #` starts a comment unless the value is quoted. */
 export function parseSecrets(text: string): Record<string, string> {
   const secrets: Record<string, string> = {};
-  for (const line of text.split(/\r?\n/)) {
+  for (const line of text.replace(/^\uFEFF/, "").split(/\r?\n/)) {
     const match = line.match(
       /^([A-Za-z]\w*):[ \t]*(?:"([^"]*)"|'([^']*)'|(.*?))[ \t]*(?:[ \t]#.*)?$/,
     );
@@ -94,9 +94,12 @@ class Tablet {
       response = await fetch(url, { signal: AbortSignal.timeout(10_000) });
     } catch (error) {
       // The request URL, with the password in it, is part of the error text.
-      throw new Error(
-        `${this.base.origin}: ${this.mask((error as Error).message)}`,
-      );
+      const cause = (error as Error).cause;
+      throw new Error(this.mask(
+        `${this.base.origin}: ${(error as Error).message}${
+          cause ? `: ${cause}` : ""
+        }`,
+      ));
     }
     if (response.status === 401 || response.status === 403) {
       throw new AuthError("Remote Admin rejected the password");
@@ -234,6 +237,8 @@ function report(
   if (differ.length) {
     env.log(`\n${heading} (${differ.length}):`);
     for (const difference of differ) env.log(`  ${line(difference)}`);
+  } else {
+    env.log("\nEvery setting of the reference is on the tablet.");
   }
   if (extra.length) {
     env.log(
@@ -269,6 +274,15 @@ export async function run(
   }
 
   const secrets = parseSecrets(await readIfExists(env.secretsPath));
+  for (const name of Object.keys(secrets)) {
+    if (!appliedCredentials.includes(name)) {
+      throw new Error(
+        `secrets.yaml: unknown name ${name}, expected ${
+          appliedCredentials.join(", ")
+        }.`,
+      );
+    }
+  }
   for (const [name, placeholder] of Object.entries(placeholders)) {
     if (secrets[name] === placeholder) {
       throw new Error(
@@ -277,10 +291,18 @@ export async function run(
     }
   }
   const reference = await loadReference(env);
+  if (command === "pull" && args.set.length) {
+    throw new Error("--set works with diff and apply, not pull.");
+  }
   const overrides = parseOverrides(args.set, reference);
   const wanted = wantedSettings(reference, overrides);
   const { tablet, live } = await connect(host, secrets, env);
   env.log(`Tablet: ${tablet.base.origin}`);
+  for (const key of Object.keys(overrides)) {
+    if (!(key in live)) {
+      throw new Error(`--set ${key}: the tablet has no such setting`);
+    }
+  }
 
   if (command === "pull") {
     const pulled = removeDefaults(live);
@@ -345,14 +367,20 @@ export async function run(
   }
 
   let failed = false;
-  const outcome = async (name: string, action: () => Promise<unknown>) => {
+  const outcome = async (
+    name: string,
+    action: () => Promise<unknown>,
+    secret = "",
+  ) => {
     try {
       await action();
       env.log(`  ok      ${name}`);
       return true;
     } catch (error) {
       failed = true;
-      env.log(`  FAILED  ${name}: ${(error as Error).message}`);
+      env.log(
+        `  FAILED  ${name}: ${maskPassword((error as Error).message, secret)}`,
+      );
       return false;
     }
   };
@@ -374,6 +402,7 @@ export async function run(
       await outcome(
         `${name} (sent, not verified)`,
         () => tablet.set(name, value),
+        value,
       )
     ) {
       if (name === "remoteAdminPassword") tablet.password = value;
