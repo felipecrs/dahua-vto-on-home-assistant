@@ -6,7 +6,7 @@ import {
   assertStringIncludes,
 } from "jsr:@std/assert@1";
 import { defaultSettings } from "./clean-up-settings/settings.ts";
-import { type Env, parseSecrets, run } from "./sync-settings.ts";
+import { type Env, maskPassword, parseSecrets, run } from "./sync-settings.ts";
 
 const secretValues = [
   "tablet-pw",
@@ -163,8 +163,14 @@ Deno.test("secrets never reach the output or an error", async () => {
   );
   try {
     await run(["apply", tablet.host, "--yes"], env);
-    // Nothing listens on port 1: the error text of fetch contains the request URL.
-    const error = await assertRejects(() => run(["diff", "127.0.0.1:1"], env));
+    // Nothing listens on the port of a tablet that was shut down.
+    const gone = fakeTablet();
+    await gone.close();
+    const error = await assertRejects(() => run(["diff", gone.host], env));
+    // Older Deno versions quote the whole request URL in the error.
+    const quoted =
+      "error sending request for url (http://h:2323/?cmd=x&password=p%40ss%29): refused";
+    assertFalse(maskPassword(quoted, "p@ss)").includes("p%40ss"));
     for (const secret of secretValues) {
       assertFalse(text().includes(secret), secret);
       assertFalse((error as Error).message.includes(secret), secret);

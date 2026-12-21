@@ -67,6 +67,12 @@ export function parseSecrets(text: string): Record<string, string> {
   return secrets;
 }
 
+/** Fully takes the password in the query string, and some errors quote the whole URL. */
+export function maskPassword(text: string, password: string) {
+  const masked = text.replace(/password=[^&\s)]*/g, "password=***");
+  return password ? masked.replaceAll(password, "***") : masked;
+}
+
 class Tablet {
   constructor(public base: URL, public password: string) {}
 
@@ -106,8 +112,7 @@ class Tablet {
   }
 
   mask(text: string) {
-    const masked = text.replace(/password=[^&\s)]*/g, "password=***");
-    return this.password ? masked.replaceAll(this.password, "***") : masked;
+    return maskPassword(text, this.password);
   }
 
   listSettings(): Promise<Settings> {
