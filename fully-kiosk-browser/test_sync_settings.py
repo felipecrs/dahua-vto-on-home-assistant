@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["python-fullykiosk>=0.0.17", "aiohttp>=3.9"]
+# dependencies = ["python-fullykiosk>=0.0.17,<0.1", "aiohttp>=3.9"]
 # ///
 """Run with: uv run test_sync_settings.py"""
 
@@ -17,20 +17,17 @@ import sync_settings
 from sync_settings import (
     APPLIED_CREDENTIALS,
     DEFAULTS,
+    DROPPED,
     Env,
     ToolError,
     mask,
     parse_secrets,
 )
 
-SECRET_VALUES = [
-    "enc-secret",
-    "tablet-pw",
-    "new-pw",
-    "pin-0420",
-    "wifi-name-x",
-    "wifi-pass-x",
-]
+# What the fake tablet holds: they must never show up in any output.
+EXPORT_SECRETS = ["tablet-pin", "tablet-wifi-key", "enc-secret", "tablet-pw"]
+# What is typed or put in secrets.yaml.
+TYPED_SECRETS = ["new-pw", "pin-0420", "wifi-name-x", "wifi-pass-x"]
 
 REFERENCE = {
     "batteryWarning": "30",
@@ -48,7 +45,13 @@ REFERENCE = {
 class FakeTablet:
     """Answers like Fully's Remote Admin, and remembers what it was asked."""
 
-    def __init__(self, echo_values=False, odd_content_type=False, password="tablet-pw"):
+    def __init__(
+        self,
+        echo_values=False,
+        odd_content_type=False,
+        password="tablet-pw",
+        stubborn=(),
+    ):
         self.live = {
             **DEFAULTS,
             **REFERENCE,
@@ -57,7 +60,8 @@ class FakeTablet:
             "screenBrightness": "120",
             "startURL": "http://another-dashboard.local/",
             "deviceName": "Kitchen",
-            "actionBarTitle": "Kept by hand",
+            # A credential value turning up in an ordinary setting.
+            "actionBarTitle": "Kept by hand tablet-pin",
             "kioskPin": "tablet-pin",
             "kioskPinEnc": "enc-secret",
             "remoteAdminPassword": "tablet-pw",
@@ -86,11 +90,12 @@ class FakeTablet:
                             "statustext": f"Cannot set {key} to {value}",
                         }
                     else:
-                        tablet.live[key] = (
-                            value == "true"
-                            if query["cmd"] == "setBooleanSetting"
-                            else value
-                        )
+                        if key not in stubborn:  # Says OK, keeps the old value.
+                            tablet.live[key] = (
+                                value == "true"
+                                if query["cmd"] == "setBooleanSetting"
+                                else value
+                            )
                         if key == "remoteAdminPassword":
                             tablet.password = value
                         body = {"status": "OK", "statustext": f"Saved {key}"}
@@ -124,10 +129,16 @@ class SyncSettingsTest(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.output = []
+        self.asked = []
+        answers = {"Current": "tablet-pw", "kioskPin": "pin-0420"}
+
+        def ask(message):
+            self.asked.append(message)
+            return answers.get(message.split()[0])
+
         self.env = Env(
             log=self.output.append,
-            # The tablet still has its old password, so it is asked for.
-            ask=lambda message: "tablet-pw" if message.startswith("Current") else None,
+            ask=ask,
             reference=Path(folder.name) / "fully-settings.json",
             secrets=Path(folder.name) / "secrets.yaml",
         )
@@ -155,8 +166,18 @@ class SyncSettingsTest(unittest.TestCase):
         self.assertIn("actionBarTitle", self.text)
         self.assertIn("this Fully does not list them", self.text)
         self.assertIn("not in default-settings.json", self.text)
-        for hidden in ["brandNewSetting", "startURL", "kioskPin", "wifiKey", "Kitchen"]:
+        # The ignored credentials are named, never shown.
+        self.assertIn("kioskPinEnc", self.text)
+        for hidden in [
+            "brandNewSetting",
+            "Kitchen",
+            "another-dashboard",
+            *EXPORT_SECRETS[1:],
+        ]:
             self.assertNotIn(hidden, self.text)
+        # A credential value from the export is hidden even in an ordinary setting.
+        self.assertIn('actionBarTitle: "Kept by hand ***"', self.text)
+        self.assertNotIn("tablet-pin", self.text)
 
         tablet.live["screenBrightness"] = "200"
         self.assertEqual(self.run_tool("diff", tablet.host), 0)
@@ -168,36 +189,74 @@ class SyncSettingsTest(unittest.TestCase):
     def test_apply_is_a_dry_run_unless_yes_is_given(self):
         tablet = self.tablet()
         self.secrets("kioskPin: pin-0420")
-        self.assertEqual(self.run_tool("apply", tablet.host), 0)
+        self.assertEqual(self.run_tool("apply", tablet.host, "--ask", "wifiKey"), 0)
         self.assertEqual(tablet.sets, [])
         self.assertEqual(tablet.live["screenBrightness"], "120")
         self.assertIn("Tablet: http://127.0.0.1:", self.text)
         self.assertIn('screenBrightness: "120" -> "200"', self.text)
+        self.assertIn(
+            "Credentials to set: wifiKey (asked), kioskPin (secrets.yaml).", self.text
+        )
         self.assertIn("Dry run", self.text)
+        # Only the connection password was asked for.
+        self.assertEqual(self.asked, ["Current Remote Admin password of the tablet"])
 
-    def test_apply_yes_sends_only_the_differing_keys_with_the_password_last(self):
+    def test_apply_yes_on_a_configured_tablet_touches_no_credentials(self):
         tablet = self.tablet()
         tablet.live["enablePullToRefresh"] = False
-        self.secrets(
-            "# comment\nremoteAdminPassword: new-pw\nkioskPin: pin-0420\n"
-            "wifiSSID: wifi-name-x\nwifiKey: wifi-pass-x\n"
-        )
+        before = {
+            k: tablet.live[k]
+            for k in ["kioskPin", "kioskPinEnc", "wifiKey", "wifiSSID"]
+        }
         self.assertEqual(self.run_tool("apply", tablet.host, "--yes"), 0)
         self.assertEqual(
             tablet.sets,
             [
                 "setBooleanSetting enablePullToRefresh",
                 "setStringSetting screenBrightness",
+            ],
+        )
+        self.assertIs(tablet.live["enablePullToRefresh"], True)
+        self.assertEqual({k: tablet.live[k] for k in before}, before)
+        # No credential prompt, and nothing about credentials in the output.
+        self.assertEqual(self.asked, ["Current Remote Admin password of the tablet"])
+        self.assertIn("every setting it lists matches", self.text)
+
+        # A tablet that says OK but keeps the old value shows up in the read-back.
+        stubborn = self.tablet(stubborn=["screenBrightness"])
+        self.assertEqual(self.run_tool("apply", stubborn.host, "--yes"), 1)
+        self.assertIn("Still different after applying (1)", self.text)
+
+    def test_apply_yes_sets_only_the_named_credentials_with_the_password_last(self):
+        tablet = self.tablet()
+        tablet.live["enablePullToRefresh"] = False
+        self.secrets(
+            "# comment\nremoteAdminPassword: new-pw\nwifiSSID: wifi-name-x\n"
+            "wifiKey: tablet-wifi-key\n"
+        )
+        # The PIN is asked for by name. The Wi-Fi key is the tablet's own already.
+        self.assertEqual(
+            self.run_tool("apply", tablet.host, "--yes", "--ask", "kioskPin"), 0
+        )
+        self.assertEqual(
+            tablet.sets,
+            [
+                "setBooleanSetting enablePullToRefresh",
+                "setStringSetting screenBrightness",
                 "setStringSetting wifiSSID",
-                "setStringSetting wifiKey",
                 "setStringSetting kioskPin",
                 "setStringSetting remoteAdminPassword",
             ],
         )
-        self.assertIs(tablet.live["enablePullToRefresh"], True)
-        self.assertEqual(tablet.live["screenBrightness"], "200")
-        self.assertEqual(tablet.live["startURL"], "http://another-dashboard.local/")
-        self.assertIn("every setting matches", self.text)
+        self.assertEqual(tablet.live["kioskPin"], "pin-0420")
+        self.assertEqual(tablet.live["remoteAdminPassword"], "new-pw")
+        # The tablet's old password is asked for once, then only the named key.
+        self.assertEqual(
+            self.asked,
+            ["Current Remote Admin password of the tablet", "kioskPin to set"],
+        )
+        self.assertIn("skipped wifiKey (the tablet has it already)", self.text)
+        self.assertIn("every setting it lists matches", self.text)
 
     def test_secrets_never_reach_the_output_or_an_error(self):
         tablet = self.tablet()
@@ -218,7 +277,8 @@ class SyncSettingsTest(unittest.TestCase):
         gone.close()
         with self.assertRaises(ToolError) as error:
             self.run_tool("diff", gone.host)
-        # Older libraries quote the whole request URL in the error.
+        # Older libraries quote the whole request URL in the error. A secret with a ")"
+        # and a "#" is not what the URL shows: yarl keeps one and encodes the other.
         quoted = (
             "error sending request for url (http://h:2323/?cmd=setStringSetting&key=wifiKey"
             "&value=s3cr3t&type=json&password=p%40ss%29): refused"
@@ -226,26 +286,54 @@ class SyncSettingsTest(unittest.TestCase):
         masked = mask(quoted, "p@ss)")
         self.assertNotIn("p%40ss", masked)
         self.assertNotIn("s3cr3t", masked)
-        self.assertNotIn(
-            "tail", mask("?password=Pa$$w0rd)tail&type=json", "Pa$$w0rd)tail")
+        tail = mask(
+            "url='http://h/?password=Abc)d%23efSECRET&type=json'", "Abc)d#efSECRET"
         )
-        # A real error that quotes the request URL. aiohttp hides the password in it too,
-        # so mask() is the second line of defense, here for a secret with a ")".
-        self.secrets("remoteAdminPassword: odd)tail")
-        odd = self.tablet(odd_content_type=True, password="odd)tail")
-        with self.assertRaises(ToolError) as odd_error:
-            self.run_tool("diff", odd.host)
-        self.assertNotIn("tail", str(odd_error.exception))
-        self.assertIn("***", str(odd_error.exception))
-        for secret in SECRET_VALUES:
+        self.assertNotIn("SECRET", tail)
+        for secret in [*EXPORT_SECRETS, *TYPED_SECRETS]:
             self.assertNotIn(secret, self.text)
             self.assertNotIn(secret, str(error.exception))
+        # A real error that quotes the request URL (aiohttp's, for an answer it rejects).
+        self.secrets("remoteAdminPassword: odd)ta#il")
+        odd = self.tablet(odd_content_type=True, password="odd)ta#il")
+        with self.assertRaises(ToolError) as odd_error:
+            self.run_tool("diff", odd.host)
+        for form in ["odd)ta#il", "ta%23il", "ta#il"]:
+            self.assertNotIn(form, str(odd_error.exception))
+        # The first apply gave this tablet the password new-pw.
+        self.secrets("remoteAdminPassword: new-pw")
         with self.assertRaisesRegex(ToolError, "secrets.yaml"):
             self.run_tool("apply", tablet.host, "--set", "kioskPin=1111")
-        # The example file's values are not real credentials.
+        with self.assertRaisesRegex(ToolError, "no such setting"):
+            self.run_tool("diff", tablet.host, "--set", "nope=1")
+        # The example file's values are not real credentials, and typos are caught.
         self.secrets("kioskPin: 1234")
         with self.assertRaisesRegex(ToolError, "example value"):
             self.run_tool("apply", tablet.host, "--yes")
+        self.secrets("kioskpin: 4321")
+        with self.assertRaisesRegex(ToolError, "unknown name"):
+            self.run_tool("apply", tablet.host, "--yes")
+
+    def test_pull_writes_the_cleaned_reference(self):
+        tablet = self.tablet()
+        tablet.live["errorURL"] = "http://nas.local/error.html"
+        self.assertEqual(self.run_tool("pull", tablet.host), 0)
+        self.assertIn("look like addresses: errorURL", self.text)
+        content = self.env.reference.read_text()
+        pulled = json.loads(content)
+        for key in DROPPED:
+            self.assertNotIn(key, pulled)
+        self.assertEqual(pulled["kioskPin"], "1234")
+        self.assertEqual(pulled["wifiKey"], "your-wifi-password")
+        # The tablet's own start URL and name stay out of the public file.
+        self.assertEqual(pulled["startURL"], REFERENCE["startURL"])
+        self.assertNotIn("deviceName", pulled)
+        # The reference's own value and type stay, and so does a setting this Fully lacks.
+        self.assertEqual(pulled["batteryWarning"], "30")
+        self.assertIs(pulled["disablePowerButton"], False)
+        self.assertNotIn("brandNewSetting", pulled)
+        for secret in EXPORT_SECRETS[1:]:
+            self.assertNotIn(secret, content)
 
     def test_secrets_file_parses_as_text_comments_and_quotes_aside(self):
         self.assertEqual(
@@ -260,6 +348,9 @@ class SyncSettingsTest(unittest.TestCase):
                 "remoteAdminPassword": "pw",
             },
         )
+        # A line it can't read is an error, so a credential isn't skipped by a typo.
+        with self.assertRaisesRegex(ToolError, "line 2"):
+            parse_secrets("kioskPin: 1\nkiosk-pin: 2")
 
 
 if __name__ == "__main__":

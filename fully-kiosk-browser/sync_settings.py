@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["python-fullykiosk>=0.0.17", "aiohttp>=3.9"]
+# dependencies = ["python-fullykiosk>=0.0.17,<0.1", "aiohttp>=3.9"]
 # ///
 """Compare a tablet's live Fully Kiosk settings with fully-settings.json, apply
 the reference to the tablet, or pull the tablet's settings into the reference.
@@ -22,7 +22,7 @@ import json
 import re
 import sys
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote, quote_plus, urlsplit
@@ -77,6 +77,10 @@ IGNORED = [*CREDENTIALS, *PER_TABLET]
 APPLIED_CREDENTIALS = ["wifiSSID", "wifiKey", "kioskPin", "remoteAdminPassword"]
 
 Settings = dict[str, Any]
+# A value that may name a private host, so pull and clean point it out.
+ADDRESS = re.compile(
+    r"https?://|\b\d{1,3}(\.\d{1,3}){3}\b|\.(local|lan|home|internal)\b"
+)
 
 
 class ToolError(Exception):
@@ -139,13 +143,16 @@ def parse_secrets(content: str) -> dict[str, str]:
     unless the value is quoted.
     """
     secrets = {}
-    for line in content.splitlines():
+    for number, line in enumerate(content.splitlines(), 1):
         match = re.fullmatch(
             r"""([A-Za-z]\w*):[ \t]*(?:"([^"]*)"|'([^']*)'|(.*?))[ \t]*(?:[ \t]#.*)?""",
             line,
         )
         if match:
             secrets[match[1]] = next(g for g in match.groups()[1:] if g is not None)
+        elif line.strip() and not line.lstrip().startswith("#"):
+            # Never the text of the line: it may hold a secret.
+            raise ToolError(f"secrets.yaml line {number} is not `name: value`")
     return secrets
 
 
@@ -154,18 +161,28 @@ def mask(message: str, *secrets: str) -> str:
     for secret in filter(None, secrets):
         for form in (secret, quote_plus(secret), quote(secret)):
             message = message.replace(form, "***")
-    return re.sub(r"(?i)\b(password|value)=[^&\s)]*", r"\1=***", message)
+    return re.sub(r"""(?i)\b(password|value)=[^&\s'"]*""", r"\1=***", message)
+
+
+def credential_values(live: Settings) -> list[str]:
+    """Credential values the tablet reports (PINs and passwords come as *Enc), to keep out of any output."""
+    values = (str(live[key]) for key in CREDENTIALS if key in live)
+    return [
+        v for v in values if len(v) >= 4 and v.lower() not in ("true", "false", "none")
+    ]
 
 
 class Tablet:
     def __init__(self, session: aiohttp.ClientSession, host: str, password: str):
+        # Values that must never be printed: from secrets.yaml, or in the export.
+        self.vault: list[str] = []
         url = urlsplit(host if "://" in host else f"http://{host}")
         try:
             port = url.port or 2323
         except ValueError:
             port = None
-        if not url.hostname or port is None:
-            raise ToolError(f'"{host}" is not a host name, host:port or URL')
+        if not url.hostname or port is None or url.scheme not in ("http", "https"):
+            raise ToolError(f'"{host}" is not a host name, host:port or http(s) URL')
         self.session, self.url, self.port = session, url, port
         self.host = f"[{url.hostname}]" if ":" in url.hostname else url.hostname
         self.origin = f"{url.scheme}://{self.host}:{port}"
@@ -183,6 +200,9 @@ class Tablet:
             verify_ssl=secure,
         )
 
+    def mask(self, message: str) -> str:
+        return mask(message, self.password, *self.vault)
+
     async def _call(self, request, login: bool = False) -> Any:
         try:
             return await request
@@ -195,15 +215,18 @@ class Tablet:
                 and re.search(r"login|password", status, re.IGNORECASE)
             ):
                 raise AuthError("Remote Admin rejected the password") from None
-            raise ToolError(mask(f"{self.origin}: {status}", self.password)) from None
+            raise ToolError(self.mask(f"{self.origin}: {status}")) from None
+        except aiohttp.ClientResponseError as error:
+            # Its text quotes the request URL, so say only what went wrong.
+            raise ToolError(
+                f"{self.origin}: HTTP {error.status}, {error.message[:120]}"
+            ) from None
         except (aiohttp.ClientError, OSError) as error:
             raise ToolError(
-                mask(
-                    f"{self.origin}: {str(error) or type(error).__name__}",
-                    self.password,
-                )
+                self.mask(f"{self.origin}: {str(error) or type(error).__name__}")
             ) from None
-        except ValueError:
+        except (ValueError, KeyError):
+            # Not JSON, or no Content-Type header for the library to read.
             raise ToolError(f"{self.origin}: the answer is not JSON") from None
 
     async def settings(self) -> Settings:
@@ -213,11 +236,9 @@ class Tablet:
         return result
 
     def set(self, key: str, value: Any) -> Any:
-        # The docs show true|false, so the library's own bool helper ("True") isn't used.
         if isinstance(value, bool):
-            return self._call(
-                self.fully.sendCommand("setBooleanSetting", key=key, value=text(value))
-            )
+            # The docs show true|false, so pass the text, not the bool ("True").
+            return self._call(self.fully.setConfigurationBool(key, text(value)))
         return self._call(self.fully.setConfigurationString(key, str(value)))
 
 
@@ -242,19 +263,24 @@ async def connect(
     raise ToolError("Remote Admin rejected the password 3 times.")
 
 
-def parse_overrides(pairs: list[str], reference: Settings) -> Settings:
-    # shortcut: a boolean's type comes from the reference or the defaults, so --set
-    # on a boolean that neither has is sent as text; read it from the tablet if it matters.
+def refuse_credentials(pairs: list[str]) -> None:
+    for pair in pairs:
+        if pair.partition("=")[0] in CREDENTIALS:
+            raise ToolError(
+                f"--set {pair.partition('=')[0]}: credentials never go on the command line, "
+                "put them in secrets.yaml or use --ask"
+            )
+
+
+def parse_overrides(pairs: list[str], live: Settings) -> Settings:
     overrides: Settings = {}
     for pair in pairs:
         key, equals, value = pair.partition("=")
         if not key or not equals:
             raise ToolError(f'--set expects key=value, got "{pair}"')
-        if key in CREDENTIALS:
-            raise ToolError(
-                f"--set {key}: credentials never go on the command line, put them in secrets.yaml"
-            )
-        if isinstance(reference.get(key, DEFAULTS.get(key)), bool):
+        if key not in live:
+            raise ToolError(f"--set {key}: the tablet has no such setting")
+        if isinstance(live[key], bool):
             if value not in ("true", "false"):
                 raise ToolError(f'--set {key}: use true or false, got "{value}"')
             overrides[key] = value == "true"
@@ -319,7 +345,10 @@ def report(
             f"\n{result.unknown} settings are not in default-settings.json (newer than it), "
             "so they can't be compared with Fully's defaults."
         )
-    env.log(f"\n{len(result.ignored)} credential and per-tablet settings ignored.")
+    env.log(
+        f"\n{len(result.ignored)} credential and per-tablet settings ignored "
+        f"(names only, never values): {', '.join(result.ignored)}."
+    )
 
 
 @dataclass
@@ -343,8 +372,20 @@ async def cmd_diff(job: Job) -> int:
     return 1 if result.differ else 0
 
 
-async def cmd_apply(job: Job, yes: bool) -> int:
+def named_credentials(job: Job, ask: list[str]) -> list[str]:
+    """The credentials to set: the ones asked for with --ask or given in secrets.yaml."""
+    return [
+        name
+        for name in APPLIED_CREDENTIALS
+        if name in ask
+        # The password in secrets.yaml is also how the tablet was reached.
+        or (name in job.secrets and job.secrets[name] != job.tablet.password)
+    ]
+
+
+async def cmd_apply(job: Job, yes: bool, ask: list[str]) -> int:
     env, tablet = job.env, job.tablet
+    named = named_credentials(job, ask)
     result = compare(job.wanted, job.live, job.overrides)
     report(
         result,
@@ -353,10 +394,14 @@ async def cmd_apply(job: Job, yes: bool) -> int:
         lambda key, want, have: f"{key}: {show(have)} -> {show(want)}",
     )
     if not yes:
-        from_file = [name for name in APPLIED_CREDENTIALS if name in job.secrets]
+        sources = [f"{n} ({'asked' if n in ask else 'secrets.yaml'})" for n in named]
         env.log(
-            f"\nCredentials from secrets.yaml: {', '.join(from_file) or 'none'}. "
-            "The others are asked for, empty skips them."
+            "\nCredentials to set: "
+            + (
+                ", ".join(sources)
+                or "none, the tablet keeps its own PIN, password and Wi-Fi"
+            )
+            + "."
         )
         env.log("Dry run: nothing was changed. Add --yes to apply.")
         return 0
@@ -377,10 +422,8 @@ async def cmd_apply(job: Job, yes: bool) -> int:
     env.log("")
     for key, want, _ in result.differ:
         await outcome(key, tablet.set(key, want))
-    for name in APPLIED_CREDENTIALS:
-        value = job.secrets.get(name)
-        if value is None:
-            value = env.ask(f"{name} to set (empty to skip)")
+    for name in named:
+        value = env.ask(f"{name} to set") if name in ask else job.secrets[name]
         current = (
             tablet.password if name == "remoteAdminPassword" else job.live.get(name)
         )
@@ -408,7 +451,7 @@ async def cmd_apply(job: Job, yes: bool) -> int:
         for key, want, have in verify.differ:
             env.log(f"  {key}: {show(have)} -> {show(want)}")
     else:
-        env.log("\nRe-read the tablet: every setting matches the reference.")
+        env.log("\nRe-read the tablet: every setting it lists matches the reference.")
     if any(key == "startURL" for key, _, _ in result.differ):
         env.log("The start URL changed: reload it on the tablet.")
     return 1 if failed or verify.differ else 0
@@ -455,6 +498,16 @@ def write_reference(job_env: Env, reference: Settings, settings: Settings) -> No
         f"Wrote {job_env.reference}: {len(changed)} settings changed"
         + (f" ({', '.join(changed)})." if changed else ".")
     )
+    addresses = [
+        k
+        for k in changed
+        if isinstance(pulled.get(k), str) and ADDRESS.search(pulled[k])
+    ]
+    if addresses:
+        job_env.log(
+            "Check before publishing, these changed values look like addresses: "
+            f"{', '.join(addresses)}."
+        )
     if unknown:
         job_env.log(
             f"Left out {len(unknown)} settings that default-settings.json doesn't know, "
@@ -516,6 +569,15 @@ def build_parser() -> argparse.ArgumentParser:
         tablet_command("apply", "show what would change, or change it with --yes")
     )
     apply.add_argument("--yes", action="store_true", help="change the tablet for real")
+    apply.add_argument(
+        "--ask",
+        action="append",
+        default=[],
+        choices=APPLIED_CREDENTIALS,
+        metavar="NAME",
+        help="ask for this credential and set it (repeatable); the ones in "
+        "secrets.yaml are set too, and any other stays as the tablet has it",
+    )
     tablet_command(
         "pull", "write the tablet's settings (defaults removed) to fully-settings.json"
     )
@@ -526,34 +588,45 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def read_json(path: Path) -> Settings:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        raise ToolError(f"{path}: {error}") from None
+
+
 async def run(argv: list[str], env: Env | None = None) -> int:
     env = env or Env()
     args = build_parser().parse_args(argv)
-    reference: Settings = json.loads(env.reference.read_text(encoding="utf-8"))
+    reference = read_json(env.reference)
 
     if args.command == "clean":
-        write_reference(
-            env, reference, json.loads(args.export.read_text(encoding="utf-8"))
-        )
+        write_reference(env, reference, read_json(args.export))
         return 0
 
     secrets = load_secrets(env)
-    overrides = parse_overrides(getattr(args, "set", []), reference)
-    wanted = {k: v for k, v in reference.items() if k not in IGNORED} | overrides
+    refuse_credentials(getattr(args, "set", []))
     async with aiohttp.ClientSession(
         timeout=aiohttp.ClientTimeout(total=10)
     ) as session:
         tablet, live = await connect(session, args.host, secrets, env)
+        # Whatever is printed from here on goes through the vault, so a credential
+        # in the export or in secrets.yaml can't show up by accident.
+        tablet.vault = [
+            v for v in [*secrets.values(), *credential_values(live)] if len(v) >= 4
+        ]
+        env = replace(env, log=lambda line, log=env.log: log(tablet.mask(line)))
         env.log(f"Tablet: {tablet.origin}")
-        for key in overrides:
-            if key not in live:
-                raise ToolError(f"--set {key}: the tablet has no such setting")
+        overrides = parse_overrides(getattr(args, "set", []), live)
+        wanted = {k: v for k, v in reference.items() if k not in IGNORED} | overrides
         job = Job(env, tablet, live, wanted, overrides, secrets)
         if args.command == "pull":
             write_reference(env, reference, live)
             return 0
         return await (
-            cmd_diff(job) if args.command == "diff" else cmd_apply(job, args.yes)
+            cmd_diff(job)
+            if args.command == "diff"
+            else cmd_apply(job, args.yes, args.ask)
         )
 
 
