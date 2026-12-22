@@ -49,6 +49,7 @@ class FakeTablet:
         self,
         echo_values=False,
         odd_content_type=False,
+        pad=0,
         password="tablet-pw",
         stubborn=(),
     ):
@@ -87,7 +88,7 @@ class FakeTablet:
                     if echo_values and key in APPLIED_CREDENTIALS:
                         body = {
                             "status": "Error",
-                            "statustext": f"Cannot set {key} to {value}",
+                            "statustext": f"{'x' * pad}Cannot set {key} to {value}",
                         }
                     else:
                         if key not in stubborn:  # Says OK, keeps the old value.
@@ -96,8 +97,8 @@ class FakeTablet:
                                 if query["cmd"] == "setBooleanSetting"
                                 else value
                             )
-                        if key == "remoteAdminPassword":
-                            tablet.password = value
+                            if key == "remoteAdminPassword":
+                                tablet.password = value
                         body = {"status": "OK", "statustext": f"Saved {key}"}
                 data = json.dumps(body).encode()
                 self.send_response(200)
@@ -200,6 +201,15 @@ class SyncSettingsTest(unittest.TestCase):
         self.assertIn("Dry run", self.text)
         # Only the connection password was asked for.
         self.assertEqual(self.asked, ["Current Remote Admin password of the tablet"])
+        # The connection password in secrets.yaml is not a change, a new one is.
+        self.secrets("remoteAdminPassword: tablet-pw")
+        self.run_tool("apply", tablet.host)
+        self.assertIn("Credentials to set: none", self.text)
+        self.secrets("remoteAdminPassword: new-pw")
+        self.run_tool("apply", tablet.host)
+        self.assertIn(
+            "remoteAdminPassword (secrets.yaml, replaces the tablet's)", self.text
+        )
 
     def test_apply_yes_on_a_configured_tablet_touches_no_credentials(self):
         tablet = self.tablet()
@@ -258,6 +268,13 @@ class SyncSettingsTest(unittest.TestCase):
         self.assertIn("skipped wifiKey (the tablet has it already)", self.text)
         self.assertIn("every setting it lists matches", self.text)
 
+        # A tablet that says OK but keeps its password can't be read back with the new one.
+        self.secrets("remoteAdminPassword: new-pw")
+        stubborn = self.tablet(stubborn=["remoteAdminPassword"])
+        self.assertEqual(self.run_tool("apply", stubborn.host, "--yes"), 2)
+        self.assertIn("Could not read the settings back", self.text)
+        self.assertIn("or still has the old one", self.text)
+
     def test_secrets_never_reach_the_output_or_an_error(self):
         tablet = self.tablet()
         self.secrets(
@@ -306,6 +323,8 @@ class SyncSettingsTest(unittest.TestCase):
             self.run_tool("apply", tablet.host, "--set", "kioskPin=1111")
         with self.assertRaisesRegex(ToolError, "no such setting"):
             self.run_tool("diff", tablet.host, "--set", "nope=1")
+        with self.assertRaisesRegex(ToolError, "true or false"):
+            self.run_tool("diff", tablet.host, "--set", "enablePullToRefresh=maybe")
         # The example file's values are not real credentials, and typos are caught.
         self.secrets("kioskPin: 1234")
         with self.assertRaisesRegex(ToolError, "example value"):
@@ -313,6 +332,39 @@ class SyncSettingsTest(unittest.TestCase):
         self.secrets("kioskpin: 4321")
         with self.assertRaisesRegex(ToolError, "unknown name"):
             self.run_tool("apply", tablet.host, "--yes")
+
+    def test_credentials_from_the_tablet_hide_in_every_form(self):
+        tablet = self.tablet()
+        # Quotes, a backslash and an accent are escaped when a value is printed, and
+        # one credential can start another.
+        tablet.live["wifiSSID"] = 'Casa Vov\u00f3 "q" b\\s'
+        tablet.live["wifiKey"] = "HomeNetSecret99"
+        tablet.live["kioskWifiPin"] = "HomeNet"
+        tablet.live["actionBarTitle"] = (
+            'Casa Vov\u00f3 "q" b\\s and HomeNetSecret99 end'
+        )
+        self.run_tool("diff", tablet.host)
+        self.assertIn('actionBarTitle: "*** and *** end"', self.text)
+        for form in ["Vov", "HomeNet", "Secret99", "b\\\\s", "q\\"]:
+            self.assertNotIn(form, self.text)
+
+    def test_ask_collects_the_answers_before_any_write(self):
+        tablet = self.tablet(echo_values=True)
+        tablet.live["enablePullToRefresh"] = False
+        # No answer for a named credential: nothing is written, and it is an error.
+        with self.assertRaisesRegex(ToolError, "wifiKey: no value given"):
+            self.run_tool("apply", tablet.host, "--yes", "--ask", "wifiKey")
+        self.assertEqual(tablet.sets, [])
+        # A typed value is masked even when the tablet's text is cut short around it.
+        long = self.tablet(echo_values=True, pad=172)
+        self.run_tool("apply", long.host, "--yes", "--ask", "kioskPin")
+        self.assertNotIn("pin-", self.text)
+        # A typed value is masked in what the tablet echoes back.
+        self.assertEqual(
+            self.run_tool("apply", tablet.host, "--yes", "--ask", "kioskPin"), 1
+        )
+        self.assertIn("Cannot set kioskPin to ***", self.text)
+        self.assertNotIn("pin-0420", self.text)
 
     def test_pull_writes_the_cleaned_reference(self):
         tablet = self.tablet()
@@ -332,7 +384,12 @@ class SyncSettingsTest(unittest.TestCase):
         self.assertEqual(pulled["batteryWarning"], "30")
         self.assertIs(pulled["disablePowerButton"], False)
         self.assertNotIn("brandNewSetting", pulled)
-        for secret in EXPORT_SECRETS[1:]:
+        # The credential inside an ordinary setting is not written, and the output says so.
+        self.assertNotIn("actionBarTitle", pulled)
+        self.assertIn(
+            "Not written, they contain a credential: actionBarTitle", self.text
+        )
+        for secret in EXPORT_SECRETS:
             self.assertNotIn(secret, content)
 
     def test_secrets_file_parses_as_text_comments_and_quotes_aside(self):

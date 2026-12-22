@@ -7,7 +7,7 @@
 the reference to the tablet, or pull the tablet's settings into the reference.
 
     uv run sync_settings.py diff tablet.local
-    uv run sync_settings.py apply tablet.local [--yes] [--set key=value]
+    uv run sync_settings.py apply tablet.local [--yes] [--set key=value] [--ask kioskPin]
     uv run sync_settings.py pull tablet.local
     uv run sync_settings.py clean export.json
 
@@ -158,8 +158,15 @@ def parse_secrets(content: str) -> dict[str, str]:
 
 def mask(message: str, *secrets: str) -> str:
     """Fully takes the password, and the value of a setter, in the query string."""
-    for secret in filter(None, secrets):
-        for form in (secret, quote_plus(secret), quote(secret)):
+    # The longest first, so a secret that starts another leaves no tail of it.
+    for secret in sorted(set(filter(None, secrets)), key=len, reverse=True):
+        # json.dumps is how show() prints a value: quotes, backslashes and accents escaped.
+        for form in (
+            secret,
+            json.dumps(secret)[1:-1],
+            quote_plus(secret),
+            quote(secret),
+        ):
             message = message.replace(form, "***")
     return re.sub(r"""(?i)\b(password|value)=[^&\s'"]*""", r"\1=***", message)
 
@@ -207,7 +214,7 @@ class Tablet:
         try:
             return await request
         except FullyKioskError as error:
-            status = str(error.status)[:200]
+            status = str(error.status)
             # A refused setter keeps Fully's own reason, even if it says "password".
             if error.status_code in (401, 403) or (
                 login
@@ -215,7 +222,7 @@ class Tablet:
                 and re.search(r"login|password", status, re.IGNORECASE)
             ):
                 raise AuthError("Remote Admin rejected the password") from None
-            raise ToolError(self.mask(f"{self.origin}: {status}")) from None
+            raise ToolError(f"{self.origin}: {self.mask(status)[:200]}") from None
         except aiohttp.ClientResponseError as error:
             # Its text quotes the request URL, so say only what went wrong.
             raise ToolError(
@@ -268,7 +275,7 @@ def refuse_credentials(pairs: list[str]) -> None:
         if pair.partition("=")[0] in CREDENTIALS:
             raise ToolError(
                 f"--set {pair.partition('=')[0]}: credentials never go on the command line, "
-                "put them in secrets.yaml or use --ask"
+                "put them in secrets.yaml, or ask for one with apply --ask"
             )
 
 
@@ -394,7 +401,12 @@ async def cmd_apply(job: Job, yes: bool, ask: list[str]) -> int:
         lambda key, want, have: f"{key}: {show(have)} -> {show(want)}",
     )
     if not yes:
-        sources = [f"{n} ({'asked' if n in ask else 'secrets.yaml'})" for n in named]
+        sources = [
+            f"{n} ({'asked' if n in ask else 'secrets.yaml'}"
+            + (", replaces the tablet's" if n == "remoteAdminPassword" else "")
+            + ")"
+            for n in named
+        ]
         env.log(
             "\nCredentials to set: "
             + (
@@ -408,7 +420,16 @@ async def cmd_apply(job: Job, yes: bool, ask: list[str]) -> int:
 
     failed = False
 
-    async def outcome(name: str, action, secret: str = "") -> bool:
+    # Ask before the first write: no terminal or Ctrl-C then leaves nothing half done.
+    values = {}
+    for name in named:
+        value = env.ask(f"{name} to set") if name in ask else job.secrets[name]
+        if not value:
+            raise ToolError(f"{name}: no value given")
+        values[name] = value
+        tablet.vault.append(value)
+
+    async def outcome(name: str, action) -> bool:
         nonlocal failed
         try:
             await action
@@ -416,31 +437,33 @@ async def cmd_apply(job: Job, yes: bool, ask: list[str]) -> int:
             return True
         except ToolError as error:
             failed = True
-            env.log(f"  FAILED  {name}: {mask(str(error), secret)}")
+            env.log(f"  FAILED  {name}: {error}")
             return False
 
     env.log("")
     for key, want, _ in result.differ:
         await outcome(key, tablet.set(key, want))
-    for name in named:
-        value = env.ask(f"{name} to set") if name in ask else job.secrets[name]
+    new_password = False
+    for name, value in values.items():
         current = (
             tablet.password if name == "remoteAdminPassword" else job.live.get(name)
         )
-        if not value:
-            env.log(f"  skipped {name} (no value given)")
-        elif current is not None and same(current, value):
+        if current is not None and same(current, value):
             env.log(f"  skipped {name} (the tablet has it already)")
-        elif await outcome(
-            f"{name} (sent, not verified)", tablet.set(name, value), value
-        ):
+        elif await outcome(f"{name} (sent, not verified)", tablet.set(name, value)):
             if name == "remoteAdminPassword":
                 tablet.use(value)
+                new_password = True
 
     try:
         after = await tablet.settings()
     except ToolError as error:
         env.log(f"\nCould not read the settings back: {error}")
+        if new_password:
+            env.log(
+                "A new Remote Admin password was sent: the tablet has it now, "
+                "or still has the old one if it did not take it."
+            )
         return 2
     verify = compare(job.wanted, after, job.overrides)
     if verify.differ:
@@ -472,6 +495,21 @@ def write_reference(job_env: Env, reference: Settings, settings: Settings) -> No
     ]
     for key in unknown:
         del pulled[key]
+    # A credential copied into an ordinary setting would land in the public file.
+    secrets = credential_values(settings)
+    leaky = [
+        k
+        for k, v in pulled.items()
+        if k not in PLACEHOLDERS
+        and k not in PER_TABLET
+        and isinstance(v, str)
+        and any(secret in v for secret in secrets)
+    ]
+    for key in leaky:
+        if key in reference:
+            pulled[key] = reference[key]
+        else:
+            del pulled[key]
     # A setting this Fully doesn't list is no sign that it is at its default.
     kept = [
         k
@@ -507,6 +545,11 @@ def write_reference(job_env: Env, reference: Settings, settings: Settings) -> No
         job_env.log(
             "Check before publishing, these changed values look like addresses: "
             f"{', '.join(addresses)}."
+        )
+    if leaky:
+        job_env.log(
+            f"Not written, they contain a credential: {', '.join(leaky)}. "
+            "Add them by hand if they are meant to be public."
         )
     if unknown:
         job_env.log(
@@ -612,9 +655,7 @@ async def run(argv: list[str], env: Env | None = None) -> int:
         tablet, live = await connect(session, args.host, secrets, env)
         # Whatever is printed from here on goes through the vault, so a credential
         # in the export or in secrets.yaml can't show up by accident.
-        tablet.vault = [
-            v for v in [*secrets.values(), *credential_values(live)] if len(v) >= 4
-        ]
+        tablet.vault = [*filter(None, secrets.values()), *credential_values(live)]
         env = replace(env, log=lambda line, log=env.log: log(tablet.mask(line)))
         env.log(f"Tablet: {tablet.origin}")
         overrides = parse_overrides(getattr(args, "set", []), live)
