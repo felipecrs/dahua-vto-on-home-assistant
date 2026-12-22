@@ -25,7 +25,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import quote, quote_plus, urlsplit
 
 import aiohttp
 from fullykiosk import FullyKiosk
@@ -112,13 +112,12 @@ def same(a: Any, b: Any) -> bool:
 
 
 def show(value: Any) -> str:
-    return json.dumps(value, ensure_ascii=False)
+    return json.dumps(value)
 
 
 def to_json(settings: Settings) -> str:
-    return (
-        json.dumps(dict(sorted(settings.items())), indent=2, ensure_ascii=False) + "\n"
-    )
+    ordered = sorted(settings.items(), key=lambda item: (item[0].lower(), item[0]))
+    return json.dumps(dict(ordered), indent=2, ensure_ascii=False) + "\n"
 
 
 def clean(settings: Settings) -> Settings:
@@ -152,17 +151,24 @@ def parse_secrets(content: str) -> dict[str, str]:
 
 def mask(message: str, *secrets: str) -> str:
     """Fully takes the password, and the value of a setter, in the query string."""
-    message = re.sub(r"(?i)\b(password|value)=[^&\s)]*", r"\1=***", message)
     for secret in filter(None, secrets):
-        message = message.replace(secret, "***")
-    return message
+        for form in (secret, quote_plus(secret), quote(secret)):
+            message = message.replace(form, "***")
+    return re.sub(r"(?i)\b(password|value)=[^&\s)]*", r"\1=***", message)
 
 
 class Tablet:
     def __init__(self, session: aiohttp.ClientSession, host: str, password: str):
         url = urlsplit(host if "://" in host else f"http://{host}")
-        self.session, self.url, self.port = session, url, url.port or 2323
-        self.origin = f"{url.scheme}://{url.hostname}:{self.port}"
+        try:
+            port = url.port or 2323
+        except ValueError:
+            port = None
+        if not url.hostname or port is None:
+            raise ToolError(f'"{host}" is not a host name, host:port or URL')
+        self.session, self.url, self.port = session, url, port
+        self.host = f"[{url.hostname}]" if ":" in url.hostname else url.hostname
+        self.origin = f"{url.scheme}://{self.host}:{port}"
         self.use(password)
 
     def use(self, password: str) -> None:
@@ -170,37 +176,44 @@ class Tablet:
         secure = self.url.scheme == "https"
         self.fully = FullyKiosk(
             self.session,
-            self.url.hostname,
+            self.host,
             self.port,
             password,
             use_ssl=secure,
             verify_ssl=secure,
         )
 
-    async def _call(self, request) -> Any:
+    async def _call(self, request, login: bool = False) -> Any:
         try:
             return await request
         except FullyKioskError as error:
             status = str(error.status)[:200]
+            # A refused setter keeps Fully's own reason, even if it says "password".
             if error.status_code in (401, 403) or (
-                error.status_code == "Error"
+                login
+                and error.status_code == "Error"
                 and re.search(r"login|password", status, re.IGNORECASE)
             ):
                 raise AuthError("Remote Admin rejected the password") from None
             raise ToolError(mask(f"{self.origin}: {status}", self.password)) from None
-        except (aiohttp.ClientError, OSError, ValueError) as error:
-            # ValueError: the answer was not JSON.
+        except (aiohttp.ClientError, OSError) as error:
             raise ToolError(
                 mask(
                     f"{self.origin}: {str(error) or type(error).__name__}",
                     self.password,
                 )
             ) from None
+        except ValueError:
+            raise ToolError(f"{self.origin}: the answer is not JSON") from None
 
-    def settings(self) -> Any:
-        return self._call(self.fully.getSettings())
+    async def settings(self) -> Settings:
+        result = await self._call(self.fully.getSettings(), login=True)
+        if not isinstance(result, dict):
+            raise ToolError(f"{self.origin}: the answer is not a list of settings")
+        return result
 
     def set(self, key: str, value: Any) -> Any:
+        # The docs show true|false, so the library's own bool helper ("True") isn't used.
         if isinstance(value, bool):
             return self._call(
                 self.fully.sendCommand("setBooleanSetting", key=key, value=text(value))
@@ -230,6 +243,8 @@ async def connect(
 
 
 def parse_overrides(pairs: list[str], reference: Settings) -> Settings:
+    # shortcut: a boolean's type comes from the reference or the defaults, so --set
+    # on a boolean that neither has is sent as text; read it from the tablet if it matters.
     overrides: Settings = {}
     for pair in pairs:
         key, equals, value = pair.partition("=")
@@ -312,7 +327,6 @@ class Job:
     env: Env
     tablet: Tablet
     live: Settings
-    reference: Settings
     wanted: Settings
     overrides: Settings
     secrets: dict[str, str] = field(default_factory=dict)
@@ -408,12 +422,21 @@ def write_reference(job_env: Env, reference: Settings, settings: Settings) -> No
             pulled[key] = reference[key]
     # Settings default-settings.json lacks can't be told from defaults, so only
     # the ones the reference already lists are kept.
-    for key in [
+    unknown = [
         k
         for k in pulled
         if k not in DEFAULTS and k not in PLACEHOLDERS and k not in reference
-    ]:
+    ]
+    for key in unknown:
         del pulled[key]
+    # A setting this Fully doesn't list is no sign that it is at its default.
+    kept = [
+        k
+        for k in reference
+        if k not in settings and k not in pulled and k not in IGNORED
+    ]
+    for key in kept:
+        pulled[key] = reference[key]
     # The tablet's own start URL and name stay out of the public file.
     for key in PER_TABLET:
         if key in reference:
@@ -432,6 +455,16 @@ def write_reference(job_env: Env, reference: Settings, settings: Settings) -> No
         f"Wrote {job_env.reference}: {len(changed)} settings changed"
         + (f" ({', '.join(changed)})." if changed else ".")
     )
+    if unknown:
+        job_env.log(
+            f"Left out {len(unknown)} settings that default-settings.json doesn't know, "
+            "since they can't be told from defaults."
+        )
+    if kept:
+        job_env.log(
+            f"Kept {len(kept)} settings of the reference that this Fully does not list: "
+            f"{', '.join(kept)}."
+        )
     job_env.log("Check the diff before committing, and keep credentials out of it.")
 
 
@@ -515,7 +548,7 @@ async def run(argv: list[str], env: Env | None = None) -> int:
         for key in overrides:
             if key not in live:
                 raise ToolError(f"--set {key}: the tablet has no such setting")
-        job = Job(env, tablet, live, reference, wanted, overrides, secrets)
+        job = Job(env, tablet, live, wanted, overrides, secrets)
         if args.command == "pull":
             write_reference(env, reference, live)
             return 0

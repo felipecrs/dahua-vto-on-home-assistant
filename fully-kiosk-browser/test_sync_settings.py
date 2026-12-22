@@ -48,7 +48,7 @@ REFERENCE = {
 class FakeTablet:
     """Answers like Fully's Remote Admin, and remembers what it was asked."""
 
-    def __init__(self, echo_values=False):
+    def __init__(self, echo_values=False, odd_content_type=False, password="tablet-pw"):
         self.live = {
             **DEFAULTS,
             **REFERENCE,
@@ -64,7 +64,7 @@ class FakeTablet:
             "wifiKey": "tablet-wifi-key",
         }
         del self.live["disablePowerButton"]  # This Fully does not list it.
-        self.password = "tablet-pw"
+        self.password = password
         self.sets = []
         tablet = self
 
@@ -96,7 +96,9 @@ class FakeTablet:
                         body = {"status": "OK", "statustext": f"Saved {key}"}
                 data = json.dumps(body).encode()
                 self.send_response(200)
-                self.send_header("Content-Type", "application/json")
+                # aiohttp rejects this one and quotes the request URL in its error.
+                kind = "Application/JSON" if odd_content_type else "application/json"
+                self.send_header("Content-Type", kind)
                 self.send_header("Content-Length", str(len(data)))
                 self.end_headers()
                 self.wfile.write(data)
@@ -105,7 +107,11 @@ class FakeTablet:
                 pass
 
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        threading.Thread(
+            target=self.server.serve_forever,
+            kwargs={"poll_interval": 0.01},
+            daemon=True,
+        ).start()
         self.host = f"127.0.0.1:{self.server.server_port}"
 
     def close(self):
@@ -205,6 +211,8 @@ class SyncSettingsTest(unittest.TestCase):
             self.run_tool("apply", self.tablet(echo_values=True).host, "--yes"), 1
         )
         self.assertIn("FAILED  kioskPin", self.text)
+        # Fully's own reason stays, with the value hidden, even if it says "password".
+        self.assertIn("Cannot set remoteAdminPassword to ***", self.text)
         # Nothing listens on the port of a tablet that was shut down.
         gone = FakeTablet()
         gone.close()
@@ -218,6 +226,17 @@ class SyncSettingsTest(unittest.TestCase):
         masked = mask(quoted, "p@ss)")
         self.assertNotIn("p%40ss", masked)
         self.assertNotIn("s3cr3t", masked)
+        self.assertNotIn(
+            "tail", mask("?password=Pa$$w0rd)tail&type=json", "Pa$$w0rd)tail")
+        )
+        # A real error that quotes the request URL. aiohttp hides the password in it too,
+        # so mask() is the second line of defense, here for a secret with a ")".
+        self.secrets("remoteAdminPassword: odd)tail")
+        odd = self.tablet(odd_content_type=True, password="odd)tail")
+        with self.assertRaises(ToolError) as odd_error:
+            self.run_tool("diff", odd.host)
+        self.assertNotIn("tail", str(odd_error.exception))
+        self.assertIn("***", str(odd_error.exception))
         for secret in SECRET_VALUES:
             self.assertNotIn(secret, self.text)
             self.assertNotIn(secret, str(error.exception))

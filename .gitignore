@@ -3,3 +3,6 @@ fully-kiosk-browser/clean-up-settings/fully-settings.json
 
 # Passwords that sync_settings.py sends to the tablet.
 fully-kiosk-browser/secrets.yaml
+
+# Python caches from running the tests.
+__pycache__/
