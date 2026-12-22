@@ -141,25 +141,25 @@ On landscape touch screens with an aspect ratio from 1.68 to 1.88 (16:9 is 1.78)
 
 My [Fully Kiosk Browser](https://www.fully-kiosk.com) `settings.json` can be found [here](./fully-kiosk-browser/fully-settings.json). It only lists the settings that differ from Fully's defaults. Do not forget to have the [Fully Kiosk Browser official Home Assistant integration](https://www.home-assistant.io/integrations/fully_kiosk) configured, since it is used in the automations.
 
-If you import it by hand, first replace the placeholder values of `kioskPin` and `remoteAdminPassword`, and edit or remove `wifiSSID` and `wifiKey`, because Fully may try to join a network with that name. That step is optional if you use `sync-settings.ts` below, which can set them for you.
+If you import it by hand, first replace the placeholder values of `kioskPin` and `remoteAdminPassword`, and edit or remove `wifiSSID` and `wifiKey`, because Fully may try to join a network with that name. That step is optional if you use `sync_settings.py` below, which can set them for you.
 
-With [Deno](https://deno.com) and Remote Admin turned on in Fully, [`sync-settings.ts`](./fully-kiosk-browser/sync-settings.ts) compares a tablet with this file over Fully's [REST API](https://www.fully-kiosk.com/docs/en/api/rest) on port 2323:
+With [uv](https://docs.astral.sh/uv/) installed and Remote Admin turned on in Fully, [`sync_settings.py`](./fully-kiosk-browser/sync_settings.py) compares a tablet with this file over Fully's [REST API](https://www.fully-kiosk.com/docs/en/api/rest) on port 2323, with [python-fullykiosk](https://github.com/cgarwood/python-fullykiosk), the library Home Assistant's Fully integration uses. uv fetches Python and the library by itself:
 
 ```sh
-cd fully-kiosk-browser
-deno run --allow-net --allow-read sync-settings.ts diff tablet.local
-deno run --allow-net --allow-read sync-settings.ts apply tablet.local
-deno run --allow-net --allow-read sync-settings.ts apply tablet.local --yes
-deno run --allow-net --allow-read --allow-write sync-settings.ts pull tablet.local
+uv run fully-kiosk-browser/sync_settings.py diff tablet.local
+uv run fully-kiosk-browser/sync_settings.py apply tablet.local
+uv run fully-kiosk-browser/sync_settings.py apply tablet.local --yes
+uv run fully-kiosk-browser/sync_settings.py pull tablet.local
+uv run fully-kiosk-browser/sync_settings.py clean export.json
 ```
 
 - `diff` lists the settings that differ, the ones this file has but the tablet's Fully doesn't list, and the ones the tablet changed from Fully's defaults that this file doesn't have. It exits with 1 when a setting differs.
 - `apply` only shows what would change until you add `--yes`. Then it changes those settings and reads the tablet back to check them.
-- `pull` writes the tablet's settings into `fully-settings.json` (defaults removed, credentials back to placeholders), in place of exporting them by hand and running `remove-defaults.ts`. It keeps the file's `startURL` and `deviceName`, and adds no setting that [`default-settings.json`](./fully-kiosk-browser/clean-up-settings/default-settings.json) (from 2024) doesn't know, because a newer Fully's own defaults can't be told from changes.
+- `pull` writes the tablet's settings into `fully-settings.json` (defaults removed, credentials back to placeholders), in place of exporting them by hand. It keeps the file's `startURL` and `deviceName`, and adds no setting that [`default-settings.json`](./fully-kiosk-browser/clean-up-settings/default-settings.json) (from 2024) doesn't know, because a newer Fully's own defaults can't be told from changes. `clean` does the same for a settings file exported in Fully's own screen, for a tablet you can't reach.
 - Credentials, `startURL` and `deviceName` are never compared. To use another value for one run, add `--set startURL=http://homeassistant.local:8123/lovelace/0`.
 - Copy [`secrets.example.yaml`](./fully-kiosk-browser/secrets.example.yaml) to `secrets.yaml`, which git ignores, to hold `remoteAdminPassword`, `kioskPin`, `wifiSSID` and `wifiKey`, and remove the lines you don't need, because the example values are refused. `apply --yes` sets the ones it finds there and asks for the others with hidden input (leave one empty to skip it). If the tablet doesn't accept the Remote Admin password from the file, as on a new tablet, it asks for the current one and sets the new one last.
 
-Fully takes the password in the URL, so use this only on a network you trust, or put an HTTPS certificate on the tablet and pass `https://tablet.local:2323` (add `--cert` to `deno run` if your own CA signed it).
+Fully takes the password in the URL, so use this only on a network you trust, or put an HTTPS certificate that your computer trusts on the tablet and pass `https://tablet.local:2323`.
 
 A few settings worth knowing about:
 
