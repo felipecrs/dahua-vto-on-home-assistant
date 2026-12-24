@@ -139,27 +139,24 @@ On landscape touch screens with an aspect ratio from 1.68 to 1.88 (16:9 is 1.78)
 
 ### Configuring Fully Kiosk Browser
 
-My [Fully Kiosk Browser](https://www.fully-kiosk.com) `settings.json` can be found [here](./fully-kiosk-browser/fully-settings.json). It only lists the settings that differ from Fully's defaults. Do not forget to have the [Fully Kiosk Browser official Home Assistant integration](https://www.home-assistant.io/integrations/fully_kiosk) configured, since it is used in the automations.
+My [Fully Kiosk Browser](https://www.fully-kiosk.com) `settings.json` can be found [here](./fully-kiosk-browser/fully-settings.json). It only lists the settings that every tablet shares and that differ from Fully's defaults. Do not forget to have the [Fully Kiosk Browser official Home Assistant integration](https://www.home-assistant.io/integrations/fully_kiosk) configured, since it is used in the automations.
 
-If you import it by hand, first replace the placeholder values of `kioskPin` and `remoteAdminPassword`, and edit or remove `wifiSSID` and `wifiKey`, because Fully may try to join a network with that name. That step is optional if you use `sync_settings.py` below, which can set them for you.
+Set the PIN, Remote Admin password, Wi-Fi, device name and start URL on each tablet yourself, after importing the file if you import it by hand.
 
-With [uv](https://docs.astral.sh/uv/) installed and Remote Admin turned on in Fully, [`sync_settings.py`](./fully-kiosk-browser/sync_settings.py) compares a tablet with this file over Fully's [REST API](https://www.fully-kiosk.com/docs/en/api/rest) on port 2323, with [python-fullykiosk](https://github.com/cgarwood/python-fullykiosk), the library Home Assistant's Fully integration uses. uv fetches Python and the library by itself:
+[`sync_settings.py`](./fully-kiosk-browser/sync_settings.py) keeps a tablet in step with the file over Fully's [REST API](https://www.fully-kiosk.com/docs/en/api/rest) on port 2323, with [python-fullykiosk](https://github.com/cgarwood/python-fullykiosk), the library Home Assistant's Fully integration uses. Turn Remote Admin on in Fully with a password, install [uv](https://docs.astral.sh/uv/) (it fetches Python and the library by itself), and run:
 
 ```sh
 uv run fully-kiosk-browser/sync_settings.py diff tablet.local
 uv run fully-kiosk-browser/sync_settings.py apply tablet.local
 uv run fully-kiosk-browser/sync_settings.py apply tablet.local --yes
 uv run fully-kiosk-browser/sync_settings.py pull tablet.local
-uv run fully-kiosk-browser/sync_settings.py clean fully-kiosk-browser/clean-up-settings/fully-settings.json
 ```
 
-- `diff` lists the settings that differ, the ones this file has but the tablet's Fully doesn't list, and the ones the tablet changed from Fully's defaults that this file doesn't have. It names the credential settings it ignores, never their values. It exits with 1 when a setting differs.
+- `diff` lists the settings in the file that differ on the tablet, and exits with 1 when any does.
 - `apply` only shows what would change until you add `--yes`. Then it changes those settings and reads the tablet back to check them.
-- `pull` writes the tablet's settings into `fully-settings.json` (defaults removed, credentials back to placeholders), in place of exporting them by hand. It keeps the file's `startURL` and `deviceName`, and adds no setting that [`default-settings.json`](./fully-kiosk-browser/clean-up-settings/default-settings.json) (from 2024) doesn't know, because a newer Fully's own defaults can't be told from changes. `clean` does the same for a settings file exported in Fully's own screen, for a tablet you can't reach. Save that export as `fully-kiosk-browser/clean-up-settings/fully-settings.json`, which git ignores, because it holds your real PIN, password and Wi-Fi.
-- Credentials, `startURL` and `deviceName` are never compared. To use another value for one run, add `--set startURL=http://homeassistant.local:8123/lovelace/0`.
-- A tablet that is already set up keeps its own PIN, Remote Admin password and Wi-Fi, because `apply` sends only the settings that differ. The script asks for nothing but the tablet's current Remote Admin password to connect (or reads it from `secrets.yaml`). To set a credential, name it: put `kioskPin`, `wifiSSID`, `wifiKey` or `remoteAdminPassword` in `secrets.yaml` (copy [`secrets.example.yaml`](./fully-kiosk-browser/secrets.example.yaml), which git ignores, and remove the lines you don't need, because the example values are refused), or add `--ask kioskPin` to `apply --yes` to be asked for it with hidden input. Only the credentials you name are sent, the Remote Admin password last. When the tablet doesn't accept the Remote Admin password from the file, as on a new tablet, it asks for the current one first and then sets the one from the file, so delete a `remoteAdminPassword` line that is only out of date. The dry run lists what it would set, and a credential you name is asked for before anything is written.
+- `pull` copies the tablet's values into the file, for the settings the file already lists. To manage another setting, add its key to the file and run `pull`.
 
-Fully takes the password in the URL, so use this only on a network you trust, or put an HTTPS certificate that your computer trusts on the tablet and pass `https://tablet.local:2323`.
+The script asks for the tablet's Remote Admin password. It reads only the settings in the file, and refuses a file that lists a PIN, password or other credential. Fully takes the password in the URL, so use this only on a network you trust, or put an HTTPS certificate that your computer trusts on the tablet and pass `https://tablet.local:2323`.
 
 A few settings worth knowing about:
 
