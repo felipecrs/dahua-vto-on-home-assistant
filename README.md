@@ -156,7 +156,7 @@ uv run fully-kiosk-browser/sync_settings.py pull tablet.local
 - `apply` only shows what would change until you add `--yes`. Then it changes those settings and reads the tablet back to check them.
 - `pull` copies the tablet's values into the file, for the settings the file already lists. To manage another setting, add its key to the file and run `pull`.
 
-The script asks for the tablet's Remote Admin password. It reads only the settings in the file, and refuses a file that lists a PIN, password or other credential. Fully takes the password in the URL, so use this only on a network you trust, or put an HTTPS certificate that your computer trusts on the tablet and pass `https://tablet.local:2323`.
+The script asks for the tablet's Remote Admin password. It compares, changes and prints only the settings in the file, and refuses a file that lists a PIN, password or other credential. Fully takes the password in the URL, so use this only on a network you trust, or put an HTTPS certificate that your computer trusts on the tablet and pass `https://tablet.local:2323`.
 
 A few settings worth knowing about:
 

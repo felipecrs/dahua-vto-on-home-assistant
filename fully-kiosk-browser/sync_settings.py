@@ -29,7 +29,7 @@ REFERENCE = Path(__file__).with_name("fully-settings.json")
 
 # The file is public and its settings are printed, so it can't list these.
 PRIVATE = set(
-    "kioskPin kioskPinEnc kioskWifiPin kioskWifiPinEnc remoteAdminPassword remoteAdminPasswordEnc "
+    "kioskPin kioskWifiPin remoteAdminPassword "
     "wifiSSID wifiKey wifiConfiguration wifiEnterpriseIdentity wifiEnterprisePassword "
     "authUsername authPassword clientCaPassword volumeLicenseKey sebConfigKey sebExamKey "
     "mqttBrokerUrl mqttBrokerUsername mqttBrokerPassword mqttClientId".split()
@@ -56,7 +56,8 @@ def reason(error: Exception, password: str) -> str:
 
 def load_reference() -> dict:
     reference = json.loads(REFERENCE.read_text(encoding="utf-8"))
-    if private := sorted(PRIVATE & reference.keys()):
+    # Fully writes some of them encrypted, as kioskPinEnc.
+    if private := sorted(k for k in reference if k.removesuffix("Enc") in PRIVATE):
         sys.exit(
             f"Remove {', '.join(private)} from {REFERENCE.name}: it must hold no credentials."
         )
@@ -77,16 +78,14 @@ async def sync(command: str, url, password: str, reference: dict, yes: bool) -> 
         differ = different(reference, live)
 
         if command == "pull":
-            for key in differ:
-                # The file keeps its type: a switch stays true or false.
+            # The tablet decides the type, so any placeholder will do for a new key.
+            switches = {"true": True, "false": False}
+            for key in reference.keys() & live.keys():
                 value = text(live[key])
-                is_switch = isinstance(reference[key], bool)
-                reference[key] = value.lower() == "true" if is_switch else value
+                reference[key] = switches.get(value.lower(), value)
             content = json.dumps(reference, indent=2, ensure_ascii=False) + "\n"
             REFERENCE.write_text(content, encoding="utf-8", newline="\n")
-            print(
-                f"Changed {len(differ)} settings in {REFERENCE.name}: {', '.join(differ)}"
-            )
+            print(f"Changed in {REFERENCE.name}: {', '.join(differ) or 'nothing'}")
             return 0
 
         for key in differ:

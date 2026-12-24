@@ -35,7 +35,7 @@ UNLISTED = {
 class FakeTablet:
     """Answers like Fully's Remote Admin, and remembers what it was asked."""
 
-    def __init__(self, refuse=(), http_error=False):
+    def __init__(self, refuse=(), http_error=False, redirect=False):
         self.live = {
             **UNLISTED,
             "batteryWarning": 30,  # Fully may report a number where the file has text.
@@ -51,6 +51,12 @@ class FakeTablet:
                     k: v[0] for k, v in parse_qs(urlsplit(self.path).query).items()
                 }
                 status = 200
+                if redirect:
+                    self.send_response(302)
+                    self.send_header("Location", self.path)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
                 if http_error:
                     status, body = 500, f"proxy error for {self.path}"
                 elif query["password"] != "tablet-pw":
@@ -157,7 +163,13 @@ class SyncSettingsTest(unittest.TestCase):
         )
 
     def test_pull_copies_the_values_of_the_listed_settings_only(self):
-        self.assertEqual(self.run_tool("pull", self.tablet().host), 0)
+        # New keys added by hand with a placeholder of the wrong type.
+        added = {"swipeTabs": "", "screensaverBrightness": False, "kioskMode": "true"}
+        self.reference.write_text(json.dumps({**REFERENCE, **added}))
+        tablet = self.tablet()
+        tablet.live.update(swipeTabs=True, screensaverBrightness="0", kioskMode=True)
+        tablet.live["enablePullToRefresh"] = "false"  # A switch reported as text.
+        self.assertEqual(self.run_tool("pull", tablet.host), 0)
         self.assertEqual(
             json.loads(self.reference.read_text()),
             {
@@ -165,14 +177,18 @@ class SyncSettingsTest(unittest.TestCase):
                 "enablePullToRefresh": False,
                 "notOnThisTablet": "1",
                 "screenBrightness": "120",
+                "swipeTabs": True,
+                "screensaverBrightness": "0",
+                "kioskMode": True,  # Read as equal to "true", still given its type.
             },
         )
 
     def test_a_file_that_lists_a_credential_is_refused_before_anything_else(self):
-        self.reference.write_text(json.dumps({**REFERENCE, "kioskPin": "1234"}))
-        self.assertIn("kioskPin", self.run_tool("pull", self.tablet().host))
-        self.assertEqual(self.prompts, 0)
-        self.assertIn("kioskPin", self.reference.read_text())  # Not rewritten.
+        for key in ["kioskPin", "wifiKeyEnc"]:
+            self.reference.write_text(json.dumps({**REFERENCE, key: "1234"}))
+            self.assertIn(key, self.run_tool("pull", self.tablet().host))
+            self.assertEqual(self.prompts, 0)
+            self.assertIn(key, self.reference.read_text())  # Not rewritten.
 
     def test_errors_never_show_the_password(self):
         tablet = self.tablet()
@@ -182,6 +198,11 @@ class SyncSettingsTest(unittest.TestCase):
         broken = self.tablet(http_error=True)
         self.assertEqual(self.run_tool("diff", broken.host), 2)
         self.assertIn("HTTP 500", self.output)
+        # aiohttp's own error text quotes the URL, password included.
+        self.assertEqual(self.run_tool("diff", self.tablet(redirect=True).host), 2)
+        self.assertIn("TooManyRedirects", self.output)
+        # https must not quietly become http.
+        self.assertEqual(self.run_tool("diff", f"https://{tablet.host}"), 2)
         gone = FakeTablet()
         gone.close()
         self.assertEqual(self.run_tool("diff", gone.host), 2)
