@@ -1,5 +1,2 @@
-# A raw Fully export has the real PIN, password and Wi-Fi details. Never commit one.
-fully-kiosk-browser/clean-up-settings/fully-settings.json
-
 # Python caches from running the tests.
 __pycache__/
