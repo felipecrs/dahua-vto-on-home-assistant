@@ -1,2 +1,5 @@
+# Your own settings for sync_settings.py, passwords included.
+fully-kiosk-browser/fully-settings.local.json
+
 # Python caches from running the tests.
 __pycache__/

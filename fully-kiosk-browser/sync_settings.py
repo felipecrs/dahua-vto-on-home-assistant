@@ -7,11 +7,13 @@
 
     uv run sync_settings.py diff tablet.local            list what differs
     uv run sync_settings.py apply tablet.local [--yes]   change the tablet (a dry run without --yes)
-    uv run sync_settings.py pull tablet.local            copy the tablet's values into the file
+    uv run sync_settings.py pull tablet.local            copy the tablet's values into the files
 
-It talks to Fully's Remote Admin REST API (https://www.fully-kiosk.com/docs/en/api/rest) through
-python-fullykiosk, the library behind Home Assistant's Fully integration. A tablet setting that
-the file doesn't list is never compared, changed or printed.
+fully-settings.local.json, which git ignores, adds your own settings, passwords included. Its
+values win and are never printed. It talks to Fully's Remote Admin REST API
+(https://www.fully-kiosk.com/docs/en/api/rest) through python-fullykiosk, the library behind
+Home Assistant's Fully integration. A tablet setting that neither file lists is never compared,
+changed or printed.
 """
 
 import argparse
@@ -27,13 +29,24 @@ from fullykiosk import FullyKiosk, FullyKioskError
 
 REFERENCE = Path(__file__).with_name("fully-settings.json")
 
-# The file is public and its settings are printed, so it can't list these.
+# REFERENCE is public, so these only go into the local file.
 PRIVATE = set(
     "kioskPin kioskWifiPin remoteAdminPassword "
     "wifiSSID wifiKey wifiConfiguration wifiEnterpriseIdentity wifiEnterprisePassword "
     "authUsername authPassword clientCaPassword volumeLicenseKey sebConfigKey sebExamKey "
     "mqttBrokerUrl mqttBrokerUsername mqttBrokerPassword mqttClientId".split()
 )
+# Sent after the rest: the password changes the login, and Wi-Fi may drop the connection.
+LAST = {"remoteAdminPassword": 1, "wifiSSID": 2, "wifiKey": 2}
+
+
+def is_private(key: str) -> bool:
+    # Fully writes some of them encrypted, as kioskPinEnc.
+    return key.removesuffix("Enc") in PRIVATE
+
+
+def local_file() -> Path:
+    return REFERENCE.with_name(f"{REFERENCE.stem}.local.json")
 
 
 def text(value) -> str:
@@ -45,64 +58,129 @@ def different(reference: dict, live: dict) -> list[str]:
     return [k for k, v in reference.items() if k in live and text(live[k]) != text(v)]
 
 
-def reason(error: Exception, password: str) -> str:
+def reason(error: Exception, secrets: list[str]) -> str:
     # Never the error's own text or an HTTP body: both can quote the URL, which holds the password.
     if not isinstance(error, FullyKioskError):
         return type(error).__name__
     if error.status_code != "Error":
         return f"HTTP {error.status_code}"
-    return error.status.replace(password, "***") if password else error.status
+    message = error.status
+    for secret in sorted(filter(None, secrets), key=len, reverse=True):
+        message = message.replace(secret, "***")
+    return message
 
 
-def load_reference() -> dict:
-    reference = json.loads(REFERENCE.read_text(encoding="utf-8"))
-    # Fully writes some of them encrypted, as kioskPinEnc.
-    if private := sorted(k for k in reference if k.removesuffix("Enc") in PRIVATE):
+def load(path: Path) -> dict:
+    try:
+        return json.loads(path.read_text(encoding="utf-8-sig"))
+    except ValueError as error:
+        sys.exit(f"{path.name}: {error}")
+
+
+def load_files() -> tuple[dict, dict]:
+    shared = load(REFERENCE)
+    if private := sorted(filter(is_private, shared)):
         sys.exit(
-            f"Remove {', '.join(private)} from {REFERENCE.name}: it must hold no credentials."
+            f"Move {', '.join(private)} from {REFERENCE.name}, which is public, "
+            f"to {local_file().name}."
         )
-    return reference
+    local = load(local_file()) if local_file().exists() else {}
+    # An unedited example as the PIN would lock you out, and an empty Remote Admin
+    # password would close Remote Admin.
+    if unfilled := [
+        k
+        for k, v in local.items()
+        if v is None
+        or str(v).startswith("<")
+        or (k == "remoteAdminPassword" and v == "")
+    ]:
+        sys.exit(f"Fill in {', '.join(unfilled)} in {local_file().name}, or remove it.")
+    return shared, local
 
 
-async def sync(command: str, url, password: str, reference: dict, yes: bool) -> int:
+def update(path: Path, settings: dict, live: dict, skip: dict) -> None:
+    """Copies the tablet's values into a file, for the settings it already lists."""
+    changed = []
+    for key, old in settings.items():
+        # Credentials are typed, never read back: the tablet may report them masked.
+        if key in live and key not in skip and not is_private(key):
+            # The tablet decides the type, so any placeholder will do for a new key.
+            value = text(live[key])
+            new = {"true": True, "false": False}.get(value.lower(), value)
+            if text(new) != text(old):
+                changed.append(key)
+            settings[key] = new
+    content = json.dumps(settings, indent=2, ensure_ascii=False) + "\n"
+    path.write_text(content, encoding="utf-8", newline="\n")
+    print(f"Changed in {path.name}: {', '.join(changed) or 'nothing'}")
+
+
+async def sync(
+    command: str, url, shared: dict, local: dict, yes: bool, secrets: list[str]
+) -> int:
+    reference = shared | local
     host = f"[{url.hostname}]" if ":" in url.hostname else url.hostname
     secure = url.scheme == "https"
     async with aiohttp.ClientSession(
         timeout=aiohttp.ClientTimeout(total=10)
     ) as session:
-        fully = FullyKiosk(session, host, url.port or 2323, password, secure, secure)
-        live = await fully.getSettings()
+
+        def client(password: str) -> FullyKiosk:
+            secrets.append(password)
+            return FullyKiosk(session, host, url.port or 2323, password, secure, secure)
+
+        password, live = text(local.get("remoteAdminPassword", "")), None
+        if password:
+            fully = client(password)
+            try:
+                live = await fully.getSettings()
+            except FullyKioskError as error:
+                if error.status_code != "Error":
+                    raise
+        if live is None:
+            # A new tablet, which doesn't have the password of the local file yet.
+            password = getpass.getpass("Current Remote Admin password of the tablet: ")
+            fully = client(password)
+            live = await fully.getSettings()
+        # The one that just worked, however the tablet reports it.
+        live["remoteAdminPassword"] = password
+
         for key in reference:
-            if key not in live:
+            if key not in live and not is_private(key):
                 print(f"{key}: the tablet has no such setting")
-        differ = different(reference, live)
 
         if command == "pull":
-            # The tablet decides the type, so any placeholder will do for a new key.
-            switches = {"true": True, "false": False}
-            for key in reference.keys() & live.keys():
-                value = text(live[key])
-                reference[key] = switches.get(value.lower(), value)
-            content = json.dumps(reference, indent=2, ensure_ascii=False) + "\n"
-            REFERENCE.write_text(content, encoding="utf-8", newline="\n")
-            print(f"Changed in {REFERENCE.name}: {', '.join(differ) or 'nothing'}")
+            update(REFERENCE, shared, live, skip=local)
+            if local:
+                update(local_file(), local, live, skip={})
             return 0
 
+        differ = different(reference, live)
+        # A credential the tablet doesn't list can't be compared, so apply sends it.
+        blind = [k for k in reference if k not in live and is_private(k)]
         for key in differ:
-            print(
-                f"{key}: tablet {json.dumps(live[key])}, file {json.dumps(reference[key])}"
-            )
+            if key in local:
+                print(f"{key}: differs (value hidden)")
+            else:
+                print(
+                    f"{key}: tablet {json.dumps(live[key])}, file {json.dumps(reference[key])}"
+                )
+        if blind:
+            print(f"Not reported by the tablet, apply sends them: {', '.join(blind)}")
         if not differ:
             print("No setting differs.")
         if command == "diff":
             return 1 if differ else 0
-        if not differ:
+
+        todo = sorted(differ + blind, key=lambda k: LAST.get(k, 0))
+        if not todo:
             return 0
         if not yes:
-            print("Dry run: nothing was changed. Add --yes to apply.")
+            print(f"Dry run: nothing was changed. --yes sends: {', '.join(todo)}")
             return 0
 
-        for key in differ:
+        refused = []
+        for key in todo:
             value = reference[key]
             try:
                 if isinstance(value, bool):
@@ -111,10 +189,27 @@ async def sync(command: str, url, password: str, reference: dict, yes: bool) -> 
                     await fully.setConfigurationString(key, value)
             except FullyKioskError as error:
                 # Go on with the others. The read-back below lists what did not change.
-                print(f"{key}: {reason(error, password)}")
-        left = different(reference, await fully.getSettings())
+                refused.append(key)
+                print(f"{key}: {reason(error, secrets)}")
+            else:
+                if key == "remoteAdminPassword":
+                    password = text(value)
+                    fully = client(password)
+
+        after = await fully.getSettings()
+        after["remoteAdminPassword"] = password
+        # Fully may report a credential masked, so only the other settings are checked.
+        left = [k for k in different(reference, after) if not is_private(k)]
         if left:
             print(f"Still different after applying: {', '.join(left)}")
+        unchecked = [
+            k
+            for k in todo
+            if is_private(k) and k not in refused and k != "remoteAdminPassword"
+        ]
+        if unchecked:
+            print(f"Sent, not read back: {', '.join(unchecked)}")
+        if left or refused:
             return 1
         print("Applied and read back: nothing differs.")
         return 0
@@ -131,11 +226,11 @@ def main(argv: list[str] | None = None) -> None:
     url = urlsplit(args.host if "//" in args.host else f"//{args.host}")
     # A misspelled https would send the password unencrypted.
     if url.scheme not in ("", "http", "https") or not url.hostname:
-        parser.error(f"not a host name or http(s) URL: {args.host}")
-    reference = load_reference()
-    password = getpass.getpass("Remote Admin password of the tablet: ")
+        parser.error("the host is not a host name or http(s) URL")
+    shared, local = load_files()
+    secrets = [text(v) for v in local.values()]
     try:
-        code = asyncio.run(sync(args.command, url, password, reference, args.yes))
+        code = asyncio.run(sync(args.command, url, shared, local, args.yes, secrets))
     except (
         FullyKioskError,
         aiohttp.ClientError,
@@ -143,7 +238,8 @@ def main(argv: list[str] | None = None) -> None:
         ValueError,
         KeyError,
     ) as error:
-        print(f"{args.host}: {reason(error, password)}", file=sys.stderr)
+        # Not args.host: a pasted URL can carry the password.
+        print(f"{url.hostname}: {reason(error, secrets)}", file=sys.stderr)
         code = 2
     sys.exit(code)
 

@@ -141,9 +141,7 @@ On landscape touch screens with an aspect ratio from 1.68 to 1.88 (16:9 is 1.78)
 
 My [Fully Kiosk Browser](https://www.fully-kiosk.com) `settings.json` can be found [here](./fully-kiosk-browser/fully-settings.json). It only lists the settings that every tablet shares and that differ from Fully's defaults. Do not forget to have the [Fully Kiosk Browser official Home Assistant integration](https://www.home-assistant.io/integrations/fully_kiosk) configured, since it is used in the automations.
 
-Set the PIN, Remote Admin password, Wi-Fi, device name and start URL on each tablet yourself, after importing the file if you import it by hand.
-
-[`sync_settings.py`](./fully-kiosk-browser/sync_settings.py) keeps a tablet in step with the file over Fully's [REST API](https://www.fully-kiosk.com/docs/en/api/rest) on port 2323, with [python-fullykiosk](https://github.com/cgarwood/python-fullykiosk), the library Home Assistant's Fully integration uses. Turn Remote Admin on in Fully with a password, install [uv](https://docs.astral.sh/uv/) (it fetches Python and the library by itself), and run:
+[`sync_settings.py`](./fully-kiosk-browser/sync_settings.py) keeps a tablet in step with the file over Fully's [REST API](https://www.fully-kiosk.com/docs/en/api/rest) on port 2323, with [python-fullykiosk](https://github.com/cgarwood/python-fullykiosk), the library Home Assistant's Fully integration uses. Put the tablet on Wi-Fi, turn Remote Admin on in Fully with any password, install [uv](https://docs.astral.sh/uv/) (it fetches Python and the library by itself), and run:
 
 ```sh
 uv run fully-kiosk-browser/sync_settings.py diff tablet.local
@@ -152,18 +150,32 @@ uv run fully-kiosk-browser/sync_settings.py apply tablet.local --yes
 uv run fully-kiosk-browser/sync_settings.py pull tablet.local
 ```
 
-- `diff` lists the settings in the file that differ on the tablet, and exits with 1 when any does.
+- `diff` lists the settings that differ on the tablet, and exits with 1 when any does.
 - `apply` only shows what would change until you add `--yes`. Then it changes those settings and reads the tablet back to check them.
-- `pull` copies the tablet's values into the file, for the settings the file already lists. To manage another setting, add its key to the file and run `pull`.
+- `pull` copies the tablet's values into the files, for the settings they already list. To manage another setting, add its key and run `pull`.
 
-The script asks for the tablet's Remote Admin password. It compares, changes and prints only the settings in the file, and refuses a file that lists a PIN, password or other credential. Fully takes the password in the URL, so use this only on a network you trust, or put an HTTPS certificate that your computer trusts on the tablet and pass `https://tablet.local:2323`.
+Your own values go into `fully-kiosk-browser/fully-settings.local.json`, which git ignores, so `apply` can set up a whole tablet. Its settings win over the shared file, and their values are never printed. Keep only the lines you want:
+
+```json
+{
+  "kioskPin": "<your PIN>",
+  "remoteAdminPassword": "<the password the tablet will have>",
+  "wifiSSID": "<your Wi-Fi name>",
+  "wifiKey": "<your Wi-Fi password>",
+  "startURL": "<your dashboard URL>"
+}
+```
+
+The script connects with the `remoteAdminPassword` of that file, and asks for the tablet's current one when it doesn't have it yet. Credentials are sent but never read back to check them, and `pull` never copies one. When the tablet doesn't report a credential, every `apply --yes` sends it again. It is one file for every tablet, so change `deviceName` before each new tablet if you add it.
+
+The public file may not list a PIN, password or other credential, and the script compares, changes and prints only what the two files list. Fully takes the password in the URL, so use this only on a network you trust, or put an HTTPS certificate that your computer trusts on the tablet and pass `https://tablet.local:2323`.
 
 A few settings worth knowing about:
 
 - On the tablet itself, open the Home Assistant profile, go to "This browser" and turn "Suspend background connections" off (older versions call it "Automatically close connection"). It is stored in the browser, so turning it off for the same user on another device does nothing. Together with `lazy_unload: [unselected]` in the dashboard, which keeps the stream loaded while the page is hidden, it cut the time from screen on to video from 12.7 s to under 5 s for me.
 - `enablePullToRefresh` reloads the page when you pull it down. The dashboard has no dragging, but [Fully's docs](https://www.fully-kiosk.com/docs/en/configuration/web-browsing) warn that the option can misbehave on pages that need dragging.
 - `preventSleepWhileScreenOff` keeps the CPU awake while the screen is off, for a reliable Remote Admin or Fully Cloud connection if the device runs on battery.
-- `motionDetection` is on, but on a 1 GB Android Go tablet it made Fully crash on every screen wake, so turn it off on low-memory tablets.
+- `motionDetection` is on, but on a 1 GB Android Go tablet it made Fully crash on every screen wake, so turn it off on low-memory tablets. `apply` turns it back on unless the local file says `"motionDetection": false`.
 
 ### Configuring Home Assistant
 
