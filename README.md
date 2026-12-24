@@ -166,7 +166,7 @@ Your own values go into `fully-kiosk-browser/fully-settings.local.json`, which g
 }
 ```
 
-The script connects with the `remoteAdminPassword` of that file, and asks for the tablet's current one when it doesn't have it yet. A credential is compared only when the tablet reports it, isn't checked in the read-back after `apply` (a refusal still fails the run), and is never copied by `pull`. Fully doesn't report the PIN, only an encrypted copy (`kioskPinEnc`), so every `apply --yes` sends it and then says whether it changed. Fully's docs say Remote Admin can't switch kiosk mode on or off, so turn it on at the tablet if `apply` reports `kioskMode` as still different. It is one file for every tablet, so change `deviceName` before each new tablet if you add it.
+The script connects with the `remoteAdminPassword` of that file, and asks for the tablet's current one when it doesn't have it yet. A credential is compared only when the tablet reports it, and is never copied by `pull`. A read-back that doesn't show it isn't a failure, but a refusal is. The tablet doesn't report the PIN, so every `apply --yes` sends it, and says whether the tablet's encrypted copy (`kioskPinEnc`) changed when it reports one. Fully's docs say Remote Admin can't switch kiosk mode on or off, so turn it on at the tablet if `apply` reports `kioskMode` as still different. It is one file for every tablet, so change `deviceName` before each new tablet if you add it.
 
 The public file may not list a PIN, password or other credential, and the script compares, changes and prints only what the two files list. Fully takes the password in the URL, so use this only on a network you trust, or put an HTTPS certificate that your computer trusts on the tablet and pass `https://tablet.local:2323`.
 

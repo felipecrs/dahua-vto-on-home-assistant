@@ -209,9 +209,9 @@ async def sync(
             if encrypted in after:
                 # Fully adds nothing random: the same value gives the same text.
                 same = after[encrypted] == live.get(encrypted)
-                print(f"{key}: {'the tablet had it already' if same else 'changed'}")
+                print(f"{key}: {'unchanged' if same else 'changed'}")
             elif text(after.get(key)) != text(reference[key]):
-                print(f"{key}: sent, it can't be read back")
+                print(f"{key}: sent, the read-back doesn't show it")
         if left or refused:
             return 1
         print("Applied and read back: nothing differs.")
