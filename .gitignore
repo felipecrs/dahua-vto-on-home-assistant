@@ -1,2 +1,5 @@
-# Raw Fully export that remove-defaults.ts reads. It has the real PIN, password and Wi-Fi details.
-fully-kiosk-browser/clean-up-settings/fully-settings.json
+# Your own settings for sync_settings.py, passwords included.
+fully-kiosk-browser/fully-settings.local.json
+
+# Python caches from running the tests.
+__pycache__/
