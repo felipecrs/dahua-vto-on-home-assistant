@@ -86,15 +86,8 @@ def load_files() -> tuple[dict, dict]:
             f"to {local_file().name}."
         )
     local = load(local_file()) if local_file().exists() else {}
-    # An unedited example as the PIN would lock you out, and an empty Remote Admin
-    # password would close Remote Admin.
-    if unfilled := [
-        k
-        for k, v in local.items()
-        if v is None
-        or str(v).startswith("<")
-        or (k == "remoteAdminPassword" and v == "")
-    ]:
+    # An unedited example as the PIN would lock you out.
+    if unfilled := [k for k, v in local.items() if v is None or str(v).startswith("<")]:
         sys.exit(f"Fill in {', '.join(unfilled)} in {local_file().name}, or remove it.")
     return shared, local
 
@@ -119,7 +112,8 @@ def update(path: Path, settings: dict, live: dict, skip) -> None:
 async def sync(
     command: str, url, shared: dict, local: dict, yes: bool, secrets: list[str]
 ) -> int:
-    reference = shared | local
+    # A value left empty in the local file is not set yet, so it is never sent.
+    reference = shared | {k: v for k, v in local.items() if v != ""}
     host = f"[{url.hostname}]" if ":" in url.hostname else url.hostname
     secure = url.scheme == "https"
     async with aiohttp.ClientSession(

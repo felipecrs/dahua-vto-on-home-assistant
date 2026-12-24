@@ -199,6 +199,15 @@ class SyncSettingsTest(unittest.TestCase):
         self.assertEqual(self.prompts, 0)
         self.assertEqual(tablet.sets, ["kioskPin=pin-0420", "wifiKey=wifi-new"])
 
+    def test_a_value_left_empty_in_the_local_file_is_never_sent(self):
+        self.write_local(kioskPin="", remoteAdminPassword="", wifiKey="", startURL="")
+        tablet = self.tablet()
+        self.assertEqual(self.run_tool("apply", tablet.host, "--yes"), 0)
+        self.assertEqual(self.prompts, 1)
+        self.assertEqual(
+            tablet.sets, ["enablePullToRefresh=true", "screenBrightness=200"]
+        )
+
     def test_apply_goes_on_past_a_refused_setting_and_reports_it(self):
         self.write_local(**LOCAL)
         tablet = self.tablet(refuse=["enablePullToRefresh", "kioskPin"])
@@ -218,10 +227,20 @@ class SyncSettingsTest(unittest.TestCase):
         # New keys added by hand with a placeholder of the wrong type.
         added = {"swipeTabs": "", "screensaverBrightness": False, "kioskMode": "true"}
         self.reference.write_text(json.dumps({**REFERENCE, **added}))
-        typed = {**LOCAL, "remoteAdminPassword": "tablet-pw", "screenBrightness": "99"}
+        typed = {
+            **LOCAL,
+            "remoteAdminPassword": "tablet-pw",
+            "screenBrightness": "99",
+            "motionDetection": False,
+        }
         self.write_local(**{**typed, "startURL": ""})
         tablet = self.tablet()
-        tablet.live.update(swipeTabs=True, screensaverBrightness="0", kioskMode=True)
+        tablet.live.update(
+            swipeTabs=True,
+            screensaverBrightness="0",
+            kioskMode=True,
+            motionDetection=True,
+        )
         tablet.live["enablePullToRefresh"] = "false"  # A switch reported as text.
         self.assertEqual(self.run_tool("pull", tablet.host), 0)
         self.assertEqual(
@@ -255,7 +274,6 @@ class SyncSettingsTest(unittest.TestCase):
         for key, value in [
             ("kioskPin", "<your PIN>"),
             ("kioskPin", None),
-            ("remoteAdminPassword", ""),
         ]:
             self.write_local(**{key: value})
             self.assertIn(f"Fill in {key}", self.run_tool("apply", self.tablet().host))
