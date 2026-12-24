@@ -154,6 +154,7 @@ async def sync(
 
         differ = different(reference, live)
         # A credential the tablet doesn't list can't be compared, so apply sends it.
+        # It may list an encrypted copy, as kioskPinEnc.
         blind = [k for k in reference if k not in live and is_private(k)]
         for key in differ:
             if key in local:
@@ -162,8 +163,9 @@ async def sync(
                 print(
                     f"{key}: tablet {json.dumps(live[key])}, file {json.dumps(reference[key])}"
                 )
-        if blind:
-            print(f"Not reported by the tablet, apply sends them: {', '.join(blind)}")
+        for key in blind:
+            how = "keeps it encrypted" if f"{key}Enc" in live else "doesn't report it"
+            print(f"{key}: the tablet {how}, so it can't be compared")
         if not differ:
             print("No setting differs.")
         if command == "diff":
@@ -199,13 +201,17 @@ async def sync(
         left = [k for k in different(reference, after) if not is_private(k)]
         if left:
             print(f"Still different after applying: {', '.join(left)}")
-        unchecked = [
-            k
-            for k in todo
-            if is_private(k) and k not in refused and k != "remoteAdminPassword"
-        ]
-        if unchecked:
-            print(f"Sent, not read back: {', '.join(unchecked)}")
+        for key in todo:
+            # The read-back logging in already proves the Remote Admin password.
+            if not is_private(key) or key in refused or key == "remoteAdminPassword":
+                continue
+            encrypted = f"{key}Enc"
+            if encrypted in after:
+                # Fully adds nothing random: the same value gives the same text.
+                same = after[encrypted] == live.get(encrypted)
+                print(f"{key}: {'the tablet had it already' if same else 'changed'}")
+            elif text(after.get(key)) != text(reference[key]):
+                print(f"{key}: sent, it can't be read back")
         if left or refused:
             return 1
         print("Applied and read back: nothing differs.")
