@@ -35,7 +35,6 @@ LOCAL = {
 UNLISTED = {"kioskPinEnc": "enc-secret", "actionBarTitle": "private title"}
 SECRETS = [*LOCAL.values(), "enc-secret", "private title", "tablet-pw", "wifi-old"]
 SECRETS.append("net-old")
-SECRETS.append("0240-nip")  # The fake encrypted copy of the PIN.
 
 
 class FakeTablet:
@@ -86,9 +85,7 @@ class FakeTablet:
                         value = value == "true" if is_switch else value
                         if key == "remoteAdminPassword":
                             tablet.password = value
-                        elif key == "kioskPin":
-                            tablet.live["kioskPinEnc"] = f"<{value[::-1]}>"
-                        elif key != "wifiKey":
+                        elif key not in ("kioskPin", "wifiKey"):
                             tablet.live[key] = value
                         body = {"status": "OK", "statustext": "Saved"}
                 data = json.dumps(body).encode()
@@ -193,9 +190,7 @@ class SyncSettingsTest(unittest.TestCase):
                 "wifiSSID=net-name",
             ],
         )
-        self.assertIn("kioskPin: changed", self.output)
-        self.assertIn("wifiKey: sent, the read-back doesn't show it", self.output)
-        self.assertNotIn("wifiSSID: sent", self.output)  # The tablet shows it.
+        self.assertIn("the read-back doesn't show it: wifiKey\n", self.output)
 
         # Set up now: the local password connects. This tablet reports no PIN and
         # keeps showing the old Wi-Fi key, so both are sent again without failing.
@@ -203,8 +198,10 @@ class SyncSettingsTest(unittest.TestCase):
         self.assertEqual(self.run_tool("apply", tablet.host, "--yes"), 0)
         self.assertEqual(self.prompts, 0)
         self.assertEqual(tablet.sets, ["kioskPin=pin-0420", "wifiKey=wifi-new"])
-        self.assertIn("kioskPin: the tablet keeps it encrypted", self.output)
-        self.assertIn("kioskPin: unchanged", self.output)
+        self.assertIn(
+            "kioskPin: the tablet keeps it encrypted, so apply sends it every time",
+            self.output,
+        )
 
         del tablet.live["kioskPinEnc"]
         self.run_tool("diff", tablet.host)
@@ -236,10 +233,7 @@ class SyncSettingsTest(unittest.TestCase):
         self.assertIn(
             "Still different after applying: enablePullToRefresh", self.output
         )
-        self.assertIn("wifiKey: sent, the read-back doesn't show it", self.output)
-        # A refused PIN is not reported as changed or as already there.
-        self.assertNotIn("kioskPin: changed", self.output)
-        self.assertNotIn("kioskPin: unchanged", self.output)
+        self.assertIn("the read-back doesn't show it: wifiKey", self.output)
         # A refused credential alone is a failure too.
         only_pin = self.tablet(refuse=["kioskPin"])
         self.assertEqual(self.run_tool("apply", only_pin.host, "--yes"), 1)

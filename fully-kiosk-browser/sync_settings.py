@@ -154,7 +154,7 @@ async def sync(
 
         differ = different(reference, live)
         # A credential the tablet doesn't list can't be compared, so apply sends it.
-        # It may list an encrypted copy, as kioskPinEnc.
+        # An encrypted copy, as kioskPinEnc, differs even for the same value.
         blind = [k for k in reference if k not in live and is_private(k)]
         for key in differ:
             if key in local:
@@ -165,7 +165,7 @@ async def sync(
                 )
         for key in blind:
             how = "keeps it encrypted" if f"{key}Enc" in live else "doesn't report it"
-            print(f"{key}: the tablet {how}, so it can't be compared")
+            print(f"{key}: the tablet {how}, so apply sends it every time")
         if not differ:
             print("No setting differs.")
         if command == "diff":
@@ -201,17 +201,9 @@ async def sync(
         left = [k for k in different(reference, after) if not is_private(k)]
         if left:
             print(f"Still different after applying: {', '.join(left)}")
-        for key in todo:
-            # The read-back logging in already proves the Remote Admin password.
-            if not is_private(key) or key in refused or key == "remoteAdminPassword":
-                continue
-            encrypted = f"{key}Enc"
-            if encrypted in after:
-                # Fully adds nothing random: the same value gives the same text.
-                same = after[encrypted] == live.get(encrypted)
-                print(f"{key}: {'unchanged' if same else 'changed'}")
-            elif text(after.get(key)) != text(reference[key]):
-                print(f"{key}: sent, the read-back doesn't show it")
+        # A credential the tablet shows masked, or did not take.
+        if unseen := [k for k in different(reference, after) if is_private(k)]:
+            print(f"Sent, but the read-back doesn't show it: {', '.join(unseen)}")
         if left or refused:
             return 1
         print("Applied and read back: nothing differs.")
