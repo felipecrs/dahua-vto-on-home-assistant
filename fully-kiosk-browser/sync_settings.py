@@ -37,7 +37,8 @@ PRIVATE = set(
     "mqttBrokerUrl mqttBrokerUsername mqttBrokerPassword mqttClientId".split()
 )
 # Sent after the rest: the password changes the login, and Wi-Fi may drop the connection.
-LAST = {"remoteAdminPassword": 1, "wifiSSID": 2, "wifiKey": 2}
+# The key goes before the name, so the tablet has it when it joins the network.
+LAST = {"remoteAdminPassword": 1, "wifiKey": 2, "wifiSSID": 3}
 
 
 def is_private(key: str) -> bool:
@@ -98,7 +99,7 @@ def load_files() -> tuple[dict, dict]:
     return shared, local
 
 
-def update(path: Path, settings: dict, live: dict, skip: dict) -> None:
+def update(path: Path, settings: dict, live: dict, skip) -> None:
     """Copies the tablet's values into a file, for the settings it already lists."""
     changed = []
     for key, old in settings.items():
@@ -151,8 +152,10 @@ async def sync(
 
         if command == "pull":
             update(REFERENCE, shared, live, skip=local)
-            if local:
-                update(local_file(), local, live, skip={})
+            # Only what you left empty there: the file isn't in git, so a value is never replaced.
+            if "" in local.values():
+                typed = {k for k, v in local.items() if v != ""}
+                update(local_file(), local, live, skip=typed)
             return 0
 
         differ = different(reference, live)
@@ -224,8 +227,10 @@ def main(argv: list[str] | None = None) -> None:
     )
     args = parser.parse_args(argv)
     url = urlsplit(args.host if "//" in args.host else f"//{args.host}")
-    # A misspelled https would send the password unencrypted.
-    if url.scheme not in ("", "http", "https") or not url.hostname:
+    # A misspelled https would send the password unencrypted: htps://tablet, or
+    # https:/tablet, which reads as a host named https.
+    no_host = url.hostname in (None, "http", "https")
+    if url.scheme not in ("", "http", "https") or no_host:
         parser.error("the host is not a host name or http(s) URL")
     shared, local = load_files()
     secrets = [text(v) for v in local.values()]

@@ -152,7 +152,7 @@ uv run fully-kiosk-browser/sync_settings.py pull tablet.local
 
 - `diff` lists the settings that differ on the tablet, and exits with 1 when any does.
 - `apply` only shows what would change until you add `--yes`. Then it changes those settings and reads the tablet back to check them.
-- `pull` copies the tablet's values into the files, for the settings they already list. To manage another setting, add its key and run `pull`.
+- `pull` copies the tablet's values into the shared file, for the settings it already lists. In your own file it only fills values you left empty (`""`). To manage another setting, add its key and run `pull`.
 
 Your own values go into `fully-kiosk-browser/fully-settings.local.json`, which git ignores, so `apply` can set up a whole tablet. Its settings win over the shared file, and their values are never printed. Keep only the lines you want:
 
@@ -166,7 +166,7 @@ Your own values go into `fully-kiosk-browser/fully-settings.local.json`, which g
 }
 ```
 
-The script connects with the `remoteAdminPassword` of that file, and asks for the tablet's current one when it doesn't have it yet. Credentials are sent but never read back to check them, and `pull` never copies one. When the tablet doesn't report a credential, every `apply --yes` sends it again. It is one file for every tablet, so change `deviceName` before each new tablet if you add it.
+The script connects with the `remoteAdminPassword` of that file, and asks for the tablet's current one when it doesn't have it yet. A credential is compared only when the tablet reports it, never counts as a failure after `apply`, and is never copied by `pull`. When the tablet doesn't report one, every `apply --yes` sends it again. Fully's docs say Remote Admin can't switch kiosk mode on or off, so turn it on at the tablet if `apply` reports `kioskMode` as still different. It is one file for every tablet, so change `deviceName` before each new tablet if you add it.
 
 The public file may not list a PIN, password or other credential, and the script compares, changes and prints only what the two files list. Fully takes the password in the URL, so use this only on a network you trust, or put an HTTPS certificate that your computer trusts on the tablet and pass `https://tablet.local:2323`.
 

@@ -34,6 +34,7 @@ LOCAL = {
 # What the tablet holds beside the listed settings. None of it may show up.
 UNLISTED = {"kioskPinEnc": "enc-secret", "actionBarTitle": "private title"}
 SECRETS = [*LOCAL.values(), "enc-secret", "private title", "tablet-pw", "wifi-old"]
+SECRETS.append("net-old")
 
 
 class FakeTablet:
@@ -84,7 +85,7 @@ class FakeTablet:
                         value = value == "true" if is_switch else value
                         if key == "remoteAdminPassword":
                             tablet.password = value
-                        elif key != "kioskPin":
+                        elif key not in ("kioskPin", "wifiKey"):
                             tablet.live[key] = value
                         body = {"status": "OK", "statustext": "Saved"}
                 data = json.dumps(body).encode()
@@ -170,6 +171,7 @@ class SyncSettingsTest(unittest.TestCase):
     def test_the_local_file_sets_up_a_new_tablet(self):
         self.write_local(**LOCAL)
         tablet = self.tablet()
+        tablet.live["wifiSSID"] = "net-old"
         self.assertEqual(self.run_tool("apply", tablet.host), 0)
         self.assertEqual(tablet.sets, [])
         self.assertIn("startURL: differs (value hidden)", self.output)
@@ -184,16 +186,18 @@ class SyncSettingsTest(unittest.TestCase):
                 "startURL=http://dash.example/",
                 "kioskPin=pin-0420",  # Not reported, so it is just sent.
                 "remoteAdminPassword=new-pw",
-                "wifiKey=wifi-new",  # Last. The Wi-Fi name is right already.
+                "wifiKey=wifi-new",  # Before the name, and both last.
+                "wifiSSID=net-name",
             ],
         )
-        self.assertIn("Sent, not read back: kioskPin, wifiKey", self.output)
+        self.assertIn("Sent, not read back: kioskPin, wifiKey, wifiSSID", self.output)
 
-        # Set up now: the local password connects, and only the PIN can't be checked.
+        # Set up now: the local password connects. This tablet reports no PIN and
+        # keeps showing the old Wi-Fi key, so both are sent again without failing.
         tablet.sets.clear()
         self.assertEqual(self.run_tool("apply", tablet.host, "--yes"), 0)
         self.assertEqual(self.prompts, 0)
-        self.assertEqual(tablet.sets, ["kioskPin=pin-0420"])
+        self.assertEqual(tablet.sets, ["kioskPin=pin-0420", "wifiKey=wifi-new"])
 
     def test_apply_goes_on_past_a_refused_setting_and_reports_it(self):
         self.write_local(**LOCAL)
@@ -206,14 +210,16 @@ class SyncSettingsTest(unittest.TestCase):
             "Still different after applying: enablePullToRefresh", self.output
         )
         self.assertIn("Sent, not read back: wifiKey", self.output)
+        # A refused credential alone is a failure too.
+        only_pin = self.tablet(refuse=["kioskPin"])
+        self.assertEqual(self.run_tool("apply", only_pin.host, "--yes"), 1)
 
     def test_pull_copies_the_values_of_the_listed_settings_only(self):
         # New keys added by hand with a placeholder of the wrong type.
         added = {"swipeTabs": "", "screensaverBrightness": False, "kioskMode": "true"}
         self.reference.write_text(json.dumps({**REFERENCE, **added}))
-        self.write_local(
-            **{**LOCAL, "remoteAdminPassword": "tablet-pw", "startURL": ""}
-        )
+        typed = {**LOCAL, "remoteAdminPassword": "tablet-pw", "screenBrightness": "99"}
+        self.write_local(**{**typed, "startURL": ""})
         tablet = self.tablet()
         tablet.live.update(swipeTabs=True, screensaverBrightness="0", kioskMode=True)
         tablet.live["enablePullToRefresh"] = "false"  # A switch reported as text.
@@ -224,20 +230,17 @@ class SyncSettingsTest(unittest.TestCase):
                 "batteryWarning": "30",
                 "enablePullToRefresh": False,
                 "notOnThisTablet": "1",
-                "screenBrightness": "120",
+                "screenBrightness": "200",
                 "swipeTabs": True,
                 "screensaverBrightness": "0",
                 "kioskMode": True,  # Read as equal to "true", still given its type.
             },
         )
-        # The local file gets the start URL. Its credentials are never read back.
+        # The local file gets only what was left empty. What was typed stays, and
+        # its screenBrightness keeps the tablet's out of the public file above.
         self.assertEqual(
             json.loads(self.local.read_text()),
-            {
-                **LOCAL,
-                "remoteAdminPassword": "tablet-pw",
-                "startURL": "http://old.example/",
-            },
+            {**typed, "startURL": "http://old.example/"},
         )
 
     def test_credentials_stay_out_of_the_public_file_and_examples_out_of_the_tablet(
@@ -286,6 +289,7 @@ class SyncSettingsTest(unittest.TestCase):
         self.assertEqual(self.run_tool("diff", gone_host), 2)
         # A misspelled https must not fall back to sending the password unencrypted.
         self.assertEqual(self.run_tool("diff", f"htps://{tablet.host}"), 2)
+        self.assertEqual(self.run_tool("diff", "https:/tablet.example"), 2)
         self.assertEqual(self.prompts, 0)
 
 
